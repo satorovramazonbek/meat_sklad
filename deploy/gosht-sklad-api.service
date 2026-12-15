@@ -1,0 +1,29 @@
+# /etc/systemd/system/gosht-sklad-api.service — Go'sht Sklad server (API + WebApp)
+[Unit]
+Description=Go'sht Sklad API (server rejimi)
+After=network.target
+
+[Service]
+User=gosht
+Group=gosht
+WorkingDirectory=/opt/gosht-sklad/app/backend
+EnvironmentFile=/etc/gosht-sklad.env
+Environment=APP_MODE=server
+Environment=DATA_DIR=/opt/gosht-sklad/data
+Environment=DATABASE_URL=sqlite:////opt/gosht-sklad/data/meat.db
+Environment=FRONTEND_DIR=/opt/gosht-sklad/app/frontend
+Environment=TZ=Asia/Tashkent
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+# faqat 127.0.0.1 — tashqaridan nginx (HTTPS) orqali kiriladi; 1 worker (SQLite)
+ExecStart=/opt/gosht-sklad/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8147 --workers 1 --proxy-headers --forwarded-allow-ips 127.0.0.1
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/gosht-sklad/data
+
+[Install]
+WantedBy=multi-user.target

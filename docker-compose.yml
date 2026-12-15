@@ -1,0 +1,40 @@
+# Server (VPS / hosting): Telegram bot + WebApp, sklad va do'konni boshqarish.
+# Baza ham shu yerda, ham do'kondagi Windows kompyuterda; kompyuter Sozlamalar → «Sinxron (server)»
+# orqali har 20 daqiqada (sozlanadi) ikki tomonlama sinxronlanadi.
+#   cp .env.example .env   # SYNC_KEY, SECRET_KEY, TELEGRAM_BOT_TOKEN, WEBAPP_URL
+#   docker compose up -d --build
+services:
+  api:
+    build: { context: ., dockerfile: backend/Dockerfile }
+    restart: unless-stopped
+    environment:
+      APP_MODE: server
+      DATA_DIR: /data
+      DATABASE_URL: sqlite:////data/meat.db
+      SYNC_KEY: ${SYNC_KEY:?SYNC_KEY .env da bo'lishi kerak}
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY .env da bo'lishi kerak}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      WEBAPP_URL: ${WEBAPP_URL:-}
+    volumes:
+      - mirror:/data
+    ports:
+      - "${PORT:-8000}:8000"
+
+  bot:
+    build: { context: ., dockerfile: backend/Dockerfile }
+    restart: unless-stopped
+    command: ["python", "bot.py"]
+    depends_on: [api]
+    environment:
+      APP_MODE: server
+      DATA_DIR: /data
+      DATABASE_URL: sqlite:////data/meat.db
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY .env da bo'lishi kerak}
+      API_URL: http://api:8000
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      WEBAPP_URL: ${WEBAPP_URL:-}
+    volumes:
+      - mirror:/data
+
+volumes:
+  mirror:

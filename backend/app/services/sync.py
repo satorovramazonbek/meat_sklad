@@ -1,0 +1,165 @@
+"""Kompyuter (local) tomoni: server bilan ikki tomonlama sinxronlash, belgilangan oraliqda (standart 20 daqiqa).
+
+Sozlamalar DATA_DIR/sync.json da (bazada emas — kalit boshqa tomonga ketmasin).
+Bir sikl: 1) o'zgarishlarni yuborish (push)  2) serverdagi o'zgarishlarni olish (pull).
+"""
+import gzip
+import json
+import threading
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta
+
+from ..config import DATA_DIR
+
+CONF = DATA_DIR / "sync.json"
+INTERVALS = [0, 5, 10, 20, 30, 60, 120]   # daqiqa; 0 = faqat qo'lda
+DEFAULT = {"url": "", "key": "", "interval_minutes": 20, "last_ok": None, "last_attempt": None,
+           "last_error": "", "last_push_rev": 0, "last_pull_rev": 0, "last_stats": {}}
+_lock = threading.Lock()
+_started = False
+
+
+def load() -> dict:
+    try:
+        c = {**DEFAULT, **json.loads(CONF.read_text(encoding="utf-8"))}
+    except Exception:
+        c = dict(DEFAULT)
+    if c.get("interval_minutes") not in INTERVALS:
+        c["interval_minutes"] = 20
+    return c
+
+
+def _save(c: dict):
+    tmp = CONF.with_suffix(".tmp")
+    tmp.write_text(json.dumps(c, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(CONF)
+
+
+def update(url=None, key=None, interval_minutes=None) -> dict:
+    with _lock:
+        c = load()
+        if url is not None:
+            url = url.strip().rstrip("/")
+            if url and not url.startswith(("http://", "https://")):
+                url = "https://" + url
+            if url != c["url"]:
+                c["last_push_rev"], c["last_pull_rev"] = 0, 0   # yangi server — hammasi qaytadan
+            c["url"] = url
+        if key is not None and key.strip():
+            c["key"] = key.strip()
+        if interval_minutes is not None:
+            if int(interval_minutes) not in INTERVALS:
+                raise ValueError("Oraliq noto'g'ri")
+            c["interval_minutes"] = int(interval_minutes)
+        _save(c)
+        return c
+
+
+def public(c: dict | None = None) -> dict:
+    c = c or load()
+    nxt = None
+    if c["interval_minutes"] and c["url"] and c["key"]:
+        base = c["last_ok"] or c["last_attempt"]
+        nxt = (datetime.fromisoformat(base) + timedelta(minutes=c["interval_minutes"])).isoformat(timespec="seconds") \
+            if base else datetime.now().isoformat(timespec="seconds")
+    return {"url": c["url"], "has_key": bool(c["key"]), "interval_minutes": c["interval_minutes"],
+            "intervals": INTERVALS, "last_ok": c["last_ok"], "last_attempt": c["last_attempt"],
+            "last_error": c["last_error"], "last_stats": c.get("last_stats") or {}, "next": nxt}
+
+
+def _request(c: dict, method: str, path: str, body: dict | None = None) -> dict:
+    data = gzip.compress(json.dumps(body, ensure_ascii=False).encode()) if body is not None else None
+    headers = {"X-Sync-Key": c["key"], "Accept-Encoding": "gzip"}
+    if data is not None:
+        headers.update({"Content-Type": "application/json", "Content-Encoding": "gzip"})
+    req = urllib.request.Request(c["url"] + path, data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=300) as r:
+            raw = r.read()
+            if r.headers.get("Content-Encoding") == "gzip":
+                raw = gzip.decompress(raw)
+            return json.loads(raw or b"{}")
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode(errors="replace")
+        try:
+            detail = json.loads(detail).get("detail", detail)
+        except ValueError:
+            pass
+        raise RuntimeError(f"Server rad etdi ({e.code}): {detail}")
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"Serverga ulanib bo'lmadi: {e.reason}")
+
+
+def sync_now() -> dict:
+    """Bir to'liq sikl. Natija sync.json ga yoziladi."""
+    from ..db import SessionLocal
+    from . import replica
+    with _lock:
+        c = load()
+        c["last_attempt"] = datetime.now().isoformat(timespec="seconds")
+        try:
+            if not c["url"] or not c["key"]:
+                raise RuntimeError("Server manzili va kalitini kiriting")
+            # 1) yuborish
+            db = SessionLocal()
+            try:
+                upto = replica.current_rev(db.connection())
+                out = replica.export(db, c["last_push_rev"], upto)
+            finally:
+                db.close()
+            sent = sum(len(v) for v in out["tables"].values()) + len(out["tombstones"])
+            if sent:
+                r = _request(c, "POST", "/api/sync/push", out)
+                # serverda bu push'dan oldin boshqa o'zgarish bo'lmagan bo'lsa — o'zimiznikini qayta olmaymiz
+                clean = not (r.get("skipped") or r.get("merged") or r.get("conflicts"))
+                if clean and r.get("rev_before") == c["last_pull_rev"] and r.get("rev_after"):
+                    c["last_pull_rev"] = int(r["rev_after"])
+            c["last_push_rev"] = upto
+            _save(c)
+            # 2) olish
+            got = _request(c, "GET", f"/api/sync/pull?since={int(c['last_pull_rev'])}")
+            received = sum(len(v) for v in got.get("tables", {}).values()) + len(got.get("tombstones", []))
+            stats = {}
+            if received:
+                db = SessionLocal()
+                try:
+                    stats = replica.apply(db, got, local=True)
+                finally:
+                    db.close()
+            c["last_pull_rev"] = int(got.get("rev") or c["last_pull_rev"])
+            c["last_ok"], c["last_error"] = c["last_attempt"], ""
+            c["last_stats"] = {"sent": sent, "received": received, "conflicts": stats.get("conflicts", [])[:20]}
+        except Exception as e:
+            c["last_error"] = str(e)
+        _save(c)
+        return public(c)
+
+
+def _due(c: dict) -> bool:
+    if not c["interval_minutes"] or not c["url"] or not c["key"]:
+        return False
+    if not c["last_attempt"]:
+        return True
+    last = datetime.fromisoformat(c["last_attempt"])
+    wait = timedelta(minutes=min(5, c["interval_minutes"])) if c["last_error"] else timedelta(minutes=c["interval_minutes"])
+    return datetime.now() - last >= wait
+
+
+def _loop():
+    time.sleep(15)
+    while True:
+        try:
+            if _due(load()):
+                sync_now()
+        except Exception:
+            pass
+        time.sleep(30)
+
+
+def start_background():
+    global _started
+    if not _started:
+        _started = True
+        threading.Thread(target=_loop, name="sync", daemon=True).start()

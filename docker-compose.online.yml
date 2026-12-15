@@ -1,0 +1,43 @@
+# To'liq onlayn variant (hamma kassalar shu serverga ulanadi): PostgreSQL + API + bot.
+#   docker compose -f docker-compose.online.yml up -d --build
+#   cp .env.example .env   # parollarni o'zgartiring
+#   docker compose up -d --build
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: meat
+      POSTGRES_USER: meat
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD .env da bo'lishi kerak}
+      TZ: Asia/Tashkent
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U meat -d meat"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: { context: ., dockerfile: backend/Dockerfile }
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgresql+psycopg://meat:${DB_PASSWORD}@db:5432/meat
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY .env da bo'lishi kerak}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      WEBAPP_URL: ${WEBAPP_URL:-}
+    ports:
+      - "${PORT:-8000}:8000"
+
+  bot:
+    build: { context: ., dockerfile: backend/Dockerfile }
+    restart: unless-stopped
+    command: ["python", "bot.py"]
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      WEBAPP_URL: ${WEBAPP_URL:-}
+
+volumes:
+  pgdata:

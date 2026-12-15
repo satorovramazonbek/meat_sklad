@@ -1,0 +1,10 @@
+.venv
+data
+dist
+build
+**/__pycache__
+*.pyc
+.git
+desktop
+tools
+tests

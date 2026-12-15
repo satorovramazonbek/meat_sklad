@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+data/
+build/
+dist/
+*.spec
+.env
+.DS_Store
+.claude/
+*.db
+*.db-shm
+*.db-wal

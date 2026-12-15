@@ -1,0 +1,212 @@
+import { $, $$, api, applyTheme, canStock, dt, esc, fail, h, icon, isAdmin, isTelegram, LOCS, logout, setLoc, shopOnly, state, toast } from "./core.js";
+import { waitDesktop } from "./print.js";
+import { initTouch } from "./touch.js";
+initTouch();
+
+const PAGES = {
+  pos: { title: "Kassa", icon: "cart", kbd: "F2", write: true, loc: true, load: () => import("./pages/pos.js") },
+  dashboard: { title: "Bosh sahifa", icon: "home", loc: true, load: () => import("./pages/dashboard.js") },
+  products: { title: "Tovarlar", icon: "box", loc: true, load: () => import("./pages/products.js") },
+  stock: { title: "Kirim, chiqim, ko'chirish", icon: "in", staff: true, write: true, loc: true, load: () => import("./pages/stock.js") },
+  labels: { title: "Yorliq / shtrix-kod", icon: "barcode", write: true, load: () => import("./pages/labels.js") },
+  sales: { title: "Sotuvlar", icon: "receipt", loc: true, load: () => import("./pages/sales.js") },
+  customers: { title: "Xaridorlar va qarzlar", icon: "users", load: () => import("./pages/customers.js") },
+  reports: { title: "Hisobotlar", icon: "chart", loc: true, admin: true, load: () => import("./pages/reports.js") },
+  settings: { title: "Sozlamalar", icon: "gear", load: () => import("./pages/settings.js") },
+};
+const MOBILE_NAV = () => state.readOnly ? ["dashboard", "sales", "customers", "products", "more"] : ["dashboard", "pos", "customers", "products", "more"];
+
+let current = null;
+
+async function boot() {
+  const tg = isTelegram ? window.Telegram.WebApp : null;
+  if (tg) { tg.ready(); tg.expand(); }
+  const root = $("#root");
+  try {
+    const st = await api("/api/status");
+    state.mode = st.mode || "online";
+    state.readOnly = false;
+    state.syncedAt = st.synced_at || null;
+    state.version = st.version || "";
+    if (st.needs_setup) return renderSetup(root);
+    if (!state.token && tg) {
+      try {
+        const r = await api("/api/auth/telegram", { method: "POST", body: { init_data: tg.initData } });
+        state.token = r.token; localStorage.setItem("token", r.token);
+      } catch (e) {
+        root.innerHTML = `<div class="auth"><div class="card"><div class="brand"><div class="logo">${icon("meat")}</div><div>Go'sht Sklad</div></div>
+          <p>${esc(e.message)}</p><button class="btn block" id="pw">Login va parol bilan kirish</button></div></div>`;
+        $("#pw").onclick = () => renderLogin(root);
+        return;
+      }
+    }
+    if (!state.token) return renderLogin(root);
+    state.user = await api("/api/auth/me");
+    if (state.user.location) setLoc(state.user.location);
+    if (shopOnly()) setLoc("shop");
+    state.settings = await api("/api/settings");
+    applyTheme(state.user.theme || localStorage.getItem("theme"));
+    await waitDesktop;
+    renderShell(root);
+  } catch (e) {
+    root.innerHTML = `<div class="auth"><div class="card"><h2>Server bilan aloqa yo'q</h2><p class="muted">${esc(e.message)}</p>
+      <button class="btn primary block" onclick="location.reload()">${icon("refresh")} Qayta urinish</button>
+</div></div>`;
+  }
+}
+
+function brand() {
+  return `<div class="brand"><div class="logo">${icon("meat")}</div><div>Go'sht Sklad<small>${esc(state.settings.shop_name || "ombor va kassa")}</small></div></div>`;
+}
+
+function renderLogin(root) {
+  root.innerHTML = `<div class="auth"><form class="card stack" autocomplete="on">${brand()}
+    <div class="field"><label>Login</label><input class="input" name="username" autocomplete="username" required autofocus></div>
+    <div class="field"><label>Parol</label><input class="input" type="password" name="password" autocomplete="current-password" required></div>
+    <div class="muted hidden" id="err" style="color:var(--bad)"></div>
+    <button class="btn primary lg block">Kirish</button></form></div>`;
+  const f = $("form", root);
+  $("input", f).focus();
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const r = await api("/api/auth/login", { method: "POST", body: { username: f.username.value, password: f.password.value } });
+      state.token = r.token; localStorage.setItem("token", r.token);
+      location.reload();
+    } catch (err) { const el = $("#err"); el.textContent = err.message; el.classList.remove("hidden"); }
+  };
+}
+
+function renderSetup(root) {
+  root.innerHTML = `<div class="auth"><form class="card stack">${brand()}
+    <h2>Birinchi sozlash</h2><p class="muted" style="margin:0">Administrator hisobini yarating.</p>
+    <div class="field"><label>Do'kon nomi</label><input class="input" name="shop_name" placeholder="Masalan: Halol go'sht"></div>
+    <div class="field"><label>Ismingiz</label><input class="input" name="full_name"></div>
+    <div class="field"><label>Login</label><input class="input" name="username" required minlength="3"></div>
+    <div class="field"><label>Parol</label><input class="input" type="password" name="password" required minlength="4"></div>
+    ${state.mode === "server"
+      ? `<div class="field"><label>Server kaliti (SYNC_KEY)</label><input class="input" type="password" name="setup_key" required autocomplete="off"></div>`
+      : `<label class="check"><input type="checkbox" name="demo"> Namunaviy (test) ma'lumotlarni qo'shish</label>`}
+    <button class="btn primary lg block">Yaratish</button></form></div>`;
+  const f = $("form", root);
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const r = await api("/api/setup", { method: "POST", body: { shop_name: f.shop_name.value, full_name: f.full_name.value,
+        username: f.username.value, password: f.password.value, demo: !!f.demo?.checked, setup_key: f.setup_key?.value || "" } });
+      state.token = r.token; localStorage.setItem("token", r.token);
+      location.reload();
+    } catch (err) { fail(err); }
+  };
+}
+
+const allowed = (k) => PAGES[k] && (!PAGES[k].admin || isAdmin()) && (!PAGES[k].staff || canStock()) && !(PAGES[k].write && state.readOnly);
+
+function renderShell(root) {
+  const nav = Object.entries(PAGES).filter(([k]) => allowed(k))
+    .map(([k, p]) => `<a href="#/${k}" data-page="${k}">${icon(p.icon)}<span>${p.title}</span>${p.kbd ? `<span class="kbd">${p.kbd}</span>` : ""}</a>`).join("");
+  const mob = MOBILE_NAV().map((k) => k === "more"
+    ? `<a href="#/more" data-page="more">${icon("menu")}<span>Ko'proq</span></a>`
+    : `<a href="#/${k}" data-page="${k}">${icon(PAGES[k].icon)}<span>${PAGES[k].title.split(" ")[0]}</span></a>`).join("");
+  root.innerHTML = `<div class="app ${localStorage.getItem("collapsed") === "1" ? "collapsed" : ""}">
+    <aside class="sidebar">${brand()}<nav class="nav">${nav}</nav>
+      <div class="side-foot nav">
+        <a href="javascript:void 0" id="collapse">${icon("sidebar")}<span>Panelni yig'ish</span></a>
+        <a href="javascript:void 0" id="logout">${icon("logout")}<span>Chiqish (${esc(state.user.full_name || state.user.username)})</span></a>
+        <span class="faint" style="font-size:.75rem;padding:2px 12px">versiya ${esc(state.version || "")}</span>
+      </div></aside>
+    <div class="main"><header class="topbar"><h1 id="title"></h1>
+      <div class="seg loc-sw ${state.user.location ? "fixed" : ""}" id="locsw" title="Qaysi joy bilan ishlayapsiz">${Object.entries(LOCS).filter(([k]) => !state.user.location || k === state.user.location).map(([k, n]) =>
+        `<button data-l="${k}" class="${state.loc === k ? "on" : ""}">${icon(k === "sklad" ? "box" : "cart")} ${n}</button>`).join("")}</div>
+      <div class="sp"></div><div id="tb-actions" class="row"></div>
+      ${state.mode === "server" ? `<span class="ro-banner ${state.syncedAt ? "" : "off"}" title="Do'kon kompyuteri oxirgi sinxron: ${esc(state.syncedAt ? dt(state.syncedAt) : "hali ulanmagan")}">${icon("refresh")} <span class="lbl-long">Kompyuter:</span> <span class="lbl-t">${esc(state.syncedAt ? dt(state.syncedAt) : "hali ulanmagan")}</span></span>`
+        : state.mode === "local" ? "" : `<span class="conn hide-m"><i></i><span>Onlayn</span></span>`}</header>
+      <section class="content" id="page"></section></div>
+    <nav class="bottom-nav">${mob}</nav></div>`;
+  $("#logout").onclick = logout;
+  const rb = $(".ro-banner"); if (rb) rb.onclick = () => toast(rb.title);
+  $$("#locsw button").forEach((b) => (b.onclick = () => {
+    setLoc(b.dataset.l);
+    $$("#locsw button").forEach((x) => x.classList.toggle("on", x === b));
+    document.body.dataset.loc = b.dataset.l;
+    route();
+  }));
+  document.body.dataset.loc = state.loc;
+  $("#collapse").onclick = () => {
+    const app = $(".app"); app.classList.toggle("collapsed");
+    localStorage.setItem("collapsed", app.classList.contains("collapsed") ? "1" : "0");
+  };
+  window.addEventListener("hashchange", route);
+  route();
+}
+
+async function route() {
+  let key = location.hash.replace(/^#\/?/, "").split("?")[0];
+  if (key === "more") return showMore();
+  if (!allowed(key)) key = isTelegram || isAdmin() || state.readOnly ? "dashboard" : "pos";
+  const p = PAGES[key];
+  $$(".nav a, .bottom-nav a").forEach((a) => a.classList.toggle("active", a.dataset.page === key));
+  $("#title").textContent = p.title;
+  $("#locsw").style.visibility = p.loc && !shopOnly() ? "" : "hidden";
+  $("#tb-actions").innerHTML = "";
+  if (current && current.destroy) current.destroy();
+  const el = $("#page");
+  el.className = "content" + (key === "pos" ? " full" : "");
+  el.innerHTML = '<div class="empty">Yuklanmoqda…</div>';
+  try {
+    const mod = (await p.load()).default;
+    current = mod;
+    el.innerHTML = "";
+    await mod.render(el, { actions: $("#tb-actions") });
+  } catch (e) { el.innerHTML = `<div class="empty">${icon("alert")}${esc(e.message)}</div>`; }
+}
+
+function showMore() {
+  const el = $("#page");
+  $("#title").textContent = "Bo'limlar";
+  $$(".bottom-nav a").forEach((a) => a.classList.toggle("active", a.dataset.page === "more"));
+  el.className = "content";
+  el.innerHTML = `<div class="card"><nav class="nav" style="padding:8px">${Object.entries(PAGES).filter(([k]) => allowed(k))
+    .map(([k, p]) => `<a href="#/${k}">${icon(p.icon)}<span>${p.title}</span></a>`).join("")}
+    <a href="javascript:void 0" id="lo2">${icon("logout")}<span>Chiqish</span></a></nav></div>`;
+  $("#lo2").onclick = logout;
+}
+
+// ---------- shtrix-kod skaneri (klaviatura rejimi) ----------
+let buf = "", last = 0, fast = 0;
+document.addEventListener("keydown", (e) => {
+  if (e.key === "F2") { e.preventDefault(); location.hash = "#/pos"; return; }
+  const now = performance.now();
+  if (e.key === "Enter") {
+    const code = buf;
+    const isScan = code.length >= 6 && fast >= code.length - 2;
+    buf = ""; fast = 0;
+    if (isScan) {
+      const a = document.activeElement;
+      // Skanerni o'zi qabul qiladigan maydonlar (Kassa qidiruvi, miqdor oynasi va h.k.) — tegmaymiz:
+      // sekin kompyuterda kod o'rtasida kechikish bo'lsa, bu yerda faqat oxirgi qismi qoladi va kod buziladi.
+      if (a && a.dataset && a.dataset.scan !== undefined) return;
+      if (a && a.closest && a.closest(".overlay") && "value" in a) return;
+      e.preventDefault(); e.stopPropagation();
+      if (a && "value" in a && a.value.endsWith(code)) {
+        a.value = a.value.slice(0, -code.length);
+        a.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      document.dispatchEvent(new CustomEvent("scan", { detail: code }));
+    }
+    return;
+  }
+  if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (now - last > 45) { buf = ""; fast = 0; } else fast++;
+    buf += e.key;
+    last = now;
+  }
+}, true);
+document.addEventListener("scan", (e) => {
+  if (document.querySelector(".overlay")) return;
+  if (current && current.onScan) current.onScan(e.detail);
+  else { location.hash = "#/pos"; setTimeout(() => current && current.onScan && current.onScan(e.detail), 400); }
+});
+
+window.addEventListener("unhandledrejection", (e) => { if (e.reason && e.reason.message) toast(e.reason.message, "bad"); });
+boot();

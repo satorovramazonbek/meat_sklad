@@ -1,0 +1,30 @@
+# /etc/systemd/system/gosht-sklad-bot.service — Telegram bot
+# DIQQAT: bitta token bilan faqat BITTA bot ishlay oladi (kompyuterdagi sinov botini avval to'xtating)
+[Unit]
+Description=Go'sht Sklad Telegram bot
+After=network-online.target gosht-sklad-api.service
+Wants=network-online.target gosht-sklad-api.service
+
+[Service]
+User=gosht
+Group=gosht
+WorkingDirectory=/opt/gosht-sklad/app/backend
+EnvironmentFile=/etc/gosht-sklad.env
+Environment=APP_MODE=server
+Environment=DATA_DIR=/opt/gosht-sklad/data
+Environment=DATABASE_URL=sqlite:////opt/gosht-sklad/data/meat.db
+Environment=API_URL=http://127.0.0.1:8147
+Environment=TZ=Asia/Tashkent
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/gosht-sklad/venv/bin/python bot.py
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/gosht-sklad/data
+
+[Install]
+WantedBy=multi-user.target
