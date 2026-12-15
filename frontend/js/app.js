@@ -21,7 +21,11 @@ let current = null;
 
 async function boot() {
   const tg = isTelegram ? window.Telegram.WebApp : null;
-  if (tg) { tg.ready(); tg.expand(); }
+  if (tg) {
+    tg.ready(); tg.expand();
+    // Ro'yxatni pastga/tepaga surganda Telegram oynani yig'ib-yoymasin (pastki menyu sakramasin)
+    try { tg.disableVerticalSwipes ? tg.disableVerticalSwipes() : (tg.isVerticalSwipesEnabled = false); } catch {}
+  }
   const root = $("#root");
   try {
     const st = await api("/api/status");
@@ -152,6 +156,7 @@ async function route() {
   $("#title").textContent = p.title;
   $("#locsw").style.visibility = p.loc && !shopOnly() ? "" : "hidden";
   $("#tb-actions").innerHTML = "";
+  const mn = $(".main"); if (mn) mn.scrollTop = 0;
   if (current && current.destroy) current.destroy();
   const el = $("#page");
   el.className = "content" + (key === "pos" ? " full" : "");

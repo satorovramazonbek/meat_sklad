@@ -310,9 +310,14 @@ table.t { width: 100%; border-collapse: collapse; }
   .app, .app.collapsed { grid-template-columns: minmax(0, 1fr); }
   .sidebar { display: none; }
   .topbar { padding: 10px 14px; min-height: 54px; }
-  .content { padding: 14px 12px 90px; }
-  .content.full { padding: 10px 10px 90px; }
-  .bottom-nav { display: flex; position: fixed; bottom: 0; left: 0; right: 0; background: var(--surface);
+  .content { padding: 14px 12px 24px; }
+  .content.full { padding: 10px 10px 24px; }
+  /* Telefon: sahifa o'zi surilmaydi — faqat o'rtadagi qism suriladi. Pastki menyu joyida qotib turadi,
+     iOS'dagi "rezina" tortilish va Telegram oynasining yig'ilishi uni siljitmaydi. */
+  html:has(.app), body:has(.app) { height: 100%; overflow: hidden; overscroll-behavior: none; }
+  .app, .app.collapsed { position: fixed; inset: 0; display: flex; flex-direction: column; min-height: 0; }
+  .main { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+  .bottom-nav { display: flex; position: relative; flex: 0 0 auto; background: var(--surface);
                 border-top: 1px solid var(--border); z-index: 40; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); }
   .bottom-nav a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: .7rem;
                   color: var(--muted); text-decoration: none; padding: 4px 0; font-weight: 600; }
