@@ -9,7 +9,6 @@ const TABS = [
   { id: "label", name: "Yorliq va tarozi", icon: "barcode", admin: true, write: true },
   { id: "users", name: "Foydalanuvchilar", icon: "users", admin: true, write: true },
   { id: "backup", name: "Zaxira", icon: "history", admin: true, local: true },
-  { id: "sync", name: "Sinxron (server)", icon: "refresh", admin: true, local: true },
   { id: "telegram", name: "Telegram bot", icon: "phone", admin: true, write: true },
   { id: "password", name: "Parol", icon: "gear", write: true },
 ];
@@ -29,7 +28,7 @@ function draw() {
   $$(".tabs button", root).forEach((b) => b.classList.toggle("on", b.dataset.t === tab));
   const box = $("#tb", root);
   box.innerHTML = "";
-  ({ look, printers, shop, label, users, backup, sync, telegram, password }[tab] || look)(box);
+  ({ look, printers, shop, label, users, backup, telegram, password }[tab] || look)(box);
 }
 
 function look(box) {
@@ -272,46 +271,66 @@ async function backup(box) {
   };
 }
 
-async function sync(box) {
-  const c = await api("/api/sync/config");
+// ---------- Xizmat oynasi: server bilan sinxron ----------
+// «Sozlamalar»da ko'rinmaydi. Ochish: Ctrl+Shift+F9 yoki chap pastdagi «versiya» yozuvini 7 marta bosish.
+// Kalit saqlangan bo'lsa, avval o'sha kalit (SYNC_KEY) so'raladi — do'kon admini ham ko'ra olmaydi.
+export async function openService() {
+  if (state.mode !== "local") return toast("Bu oyna faqat do'kon kompyuterida", "warn");
+  if (!isAdmin()) return toast("Faqat administrator", "warn");
+  let c = await api("/api/sync/config"), current = "";
+  const m = modal({ title: "Xizmat: server bilan ulanish", body: h("<div></div>"), size: "wide" });
+  const drawLock = () => {
+    m.body.innerHTML = `<form class="stack" style="max-width:420px"><p class="muted" style="margin:0">Bu sozlama himoyalangan. Davom etish uchun server kalitini (SYNC_KEY) kiriting.</p>
+      <div class="field"><label>Server kaliti</label><input class="input" name="k" type="password" autocomplete="off" autofocus></div>
+      <div class="row"><button class="btn primary">Ochish</button></div></form>`;
+    const f = $("form", m.body); setTimeout(() => f.k.focus(), 30);
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      try { c = await api("/api/sync/config/unlock", { method: "POST", body: { current_key: f.k.value } }); current = f.k.value; drawForm(); }
+      catch (err) { fail(err); f.k.select(); }
+    };
+  };
   const opt = (v) => (v === 0 ? "Faqat qo'lda" : v < 60 ? `Har ${v} daqiqada` : v === 60 ? "Har soatda" : `Har ${v / 60} soatda`);
-  const el = h(`<div class="grid g2">
-    <form class="card pad stack"><h2>${icon("refresh")} Server bilan sinxron</h2>
-      <p class="muted" style="margin:0">Baza ham shu kompyuterda, ham serverda turadi. Belgilangan vaqtda ikkalasi
-        bir-biriga o'zgarishlarni yuboradi: bu yerdagi sotuv va kirimlar serverga, Telegram'da qilingan sotuv, kirim,
-        ko'chirish va narx o'zgarishlari bu yerga keladi. Internet bo'lmasa kassa ishlayveradi.</p>
-      <div class="field"><label>Server manzili</label><input class="input" name="url" placeholder="https://sklad.domen.uz" value="${esc(c.url)}"></div>
+  const drawForm = () => {
+    m.body.innerHTML = `<div class="grid g2">
+    <form class="stack"><p class="muted" style="margin:0">Baza ham shu kompyuterda, ham serverda turadi. Belgilangan vaqtda ikkalasi
+        bir-biriga o'zgarishlarni yuboradi. Internet bo'lmasa kassa ishlayveradi.</p>
+      <div class="field"><label>Server manzili</label><input class="input" name="url" placeholder="${esc(c.default_url || "https://sklad.domen.uz")}" value="${esc(c.url || c.default_url || "")}"></div>
       <div class="field"><label>Kalit (SYNC_KEY) ${c.has_key ? '<span class="badge ok">saqlangan</span>' : ""}</label>
-        <input class="input" name="key" type="password" placeholder="${c.has_key ? "o'zgartirmaslik uchun bo'sh qoldiring" : "serverdagi SYNC_KEY"}"></div>
+        <input class="input" name="key" type="password" autocomplete="off" placeholder="${c.has_key ? "o'zgartirmaslik uchun bo'sh qoldiring" : "serverdagi SYNC_KEY"}"></div>
       <div class="field"><label>Qancha vaqtda sinxronlansin</label><select class="input" name="interval_minutes">
         ${c.intervals.map((v) => `<option value="${v}" ${v === c.interval_minutes ? "selected" : ""}>${opt(v)}</option>`).join("")}</select></div>
       <div class="row"><button class="btn primary">Saqlash</button><button type="button" class="btn" id="now">${icon("refresh")} Hozir sinxronlash</button></div>
     </form>
-    <div class="card pad stack"><h2>Holat</h2><dl class="kv" id="st"></dl></div></div>`);
-  const drawSt = (c) => {
-    const s = c.last_stats || {};
-    $("#st", el).innerHTML = `<dt>Oxirgi muvaffaqiyatli</dt><dd>${c.last_ok ? dt(c.last_ok) : "—"}</dd>
-      <dt>Oxirgi urinish</dt><dd>${c.last_attempt ? dt(c.last_attempt) : "—"}</dd>
-      <dt>Keyingisi</dt><dd>${c.next ? dt(c.next) : c.interval_minutes ? "—" : "qo'lda"}</dd>
-      <dt>Yuborildi / olindi</dt><dd>${s.sent ?? "—"} / ${s.received ?? "—"} yozuv</dd>
-      ${(s.conflicts || []).length ? `<dt>To'qnashuvlar</dt><dd style="text-align:left">${s.conflicts.map(esc).join("<br>")}</dd>` : ""}
-      ${c.last_error ? `<dt style="color:var(--bad)">Xato</dt><dd style="color:var(--bad);text-align:left">${esc(c.last_error)}</dd>` : ""}`;
+    <div class="stack"><h3 style="margin:0">Holat</h3><dl class="kv" id="st"></dl></div></div>`;
+    const drawSt = (c) => {
+      const s = c.last_stats || {};
+      $("#st", m.body).innerHTML = `<dt>Oxirgi muvaffaqiyatli</dt><dd>${c.last_ok ? dt(c.last_ok) : "—"}</dd>
+        <dt>Oxirgi urinish</dt><dd>${c.last_attempt ? dt(c.last_attempt) : "—"}</dd>
+        <dt>Keyingisi</dt><dd>${c.next ? dt(c.next) : c.interval_minutes ? "—" : "qo'lda"}</dd>
+        <dt>Yuborildi / olindi</dt><dd>${s.sent ?? "—"} / ${s.received ?? "—"} yozuv</dd>
+        ${(s.conflicts || []).length ? `<dt>To'qnashuvlar</dt><dd style="text-align:left">${s.conflicts.map(esc).join("<br>")}</dd>` : ""}
+        ${c.last_error ? `<dt style="color:var(--bad)">Xato</dt><dd style="color:var(--bad);text-align:left">${esc(c.last_error)}</dd>` : ""}`;
+    };
+    drawSt(c);
+    const f = $("form", m.body);
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const d = formData(f);
+      try {
+        c = await api("/api/sync/config", { method: "PUT", body: { url: d.url, key: d.key, interval_minutes: Number(d.interval_minutes), current_key: current } });
+        if (d.key) current = d.key;
+        drawSt(c); f.key.value = ""; toast("Saqlandi", "ok");
+      } catch (err) { fail(err); }
+    };
+    $("#now", m.body).onclick = async (e) => {
+      e.target.disabled = true; e.target.textContent = "Sinxronlanmoqda…";
+      try { const r = await api("/api/sync/now", { method: "POST" }); drawSt(r); r.last_error ? fail(new Error(r.last_error)) : toast("Sinxronlandi", "ok"); }
+      catch (err) { fail(err); }
+      e.target.disabled = false; e.target.innerHTML = `${icon("refresh")} Hozir sinxronlash`;
+    };
   };
-  drawSt(c);
-  box.append(el);
-  const f = $("form", el);
-  f.onsubmit = async (e) => {
-    e.preventDefault();
-    const d = formData(f);
-    try { drawSt(await api("/api/sync/config", { method: "PUT", body: { url: d.url, key: d.key, interval_minutes: Number(d.interval_minutes) } })); f.key.value = ""; toast("Saqlandi", "ok"); }
-    catch (err) { fail(err); }
-  };
-  $("#now", el).onclick = async (e) => {
-    e.target.disabled = true; e.target.textContent = "Sinxronlanmoqda…";
-    try { const r = await api("/api/sync/now", { method: "POST" }); drawSt(r); r.last_error ? fail(new Error(r.last_error)) : toast("Sinxronlandi", "ok"); }
-    catch (err) { fail(err); }
-    e.target.disabled = false; e.target.innerHTML = `${icon("refresh")} Hozir sinxronlash`;
-  };
+  c.locked ? drawLock() : drawForm();
 }
 
 function password(box) {

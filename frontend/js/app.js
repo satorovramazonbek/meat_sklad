@@ -1,5 +1,6 @@
 import { $, $$, api, applyTheme, canStock, dt, esc, fail, h, icon, isAdmin, isTelegram, LOCS, logout, setLoc, shopOnly, state, toast } from "./core.js";
 import { waitDesktop } from "./print.js";
+const openService = (...a) => import("./pages/settings.js").then((m) => m.openService(...a)).catch(fail);
 import { initTouch } from "./touch.js";
 initTouch();
 
@@ -113,7 +114,7 @@ function renderShell(root) {
       <div class="side-foot nav">
         <a href="javascript:void 0" id="collapse">${icon("sidebar")}<span>Panelni yig'ish</span></a>
         <a href="javascript:void 0" id="logout">${icon("logout")}<span>Chiqish (${esc(state.user.full_name || state.user.username)})</span></a>
-        <span class="faint" style="font-size:.75rem;padding:2px 12px">versiya ${esc(state.version || "")}</span>
+        <span class="faint" id="ver" style="font-size:.75rem;padding:2px 12px;user-select:none">versiya ${esc(state.version || "")}</span>
       </div></aside>
     <div class="main"><header class="topbar"><h1 id="title"></h1>
       <div class="seg loc-sw ${state.user.location ? "fixed" : ""}" id="locsw" title="Qaysi joy bilan ishlayapsiz">${Object.entries(LOCS).filter(([k]) => !state.user.location || k === state.user.location).map(([k, n]) =>
@@ -124,6 +125,8 @@ function renderShell(root) {
       <section class="content" id="page"></section></div>
     <nav class="bottom-nav">${mob}</nav></div>`;
   $("#logout").onclick = logout;
+  let taps = [];  // xizmat oynasi: «versiya»ni 7 marta bosish (3 soniya ichida)
+  $("#ver").onclick = () => { const t = Date.now(); taps = taps.filter((x) => t - x < 3000).concat(t); if (taps.length >= 7) { taps = []; openService(); } };
   const rb = $(".ro-banner"); if (rb) rb.onclick = () => toast(rb.title);
   $$("#locsw button").forEach((b) => (b.onclick = () => {
     setLoc(b.dataset.l);
@@ -176,6 +179,7 @@ function showMore() {
 let buf = "", last = 0, fast = 0;
 document.addEventListener("keydown", (e) => {
   if (e.key === "F2") { e.preventDefault(); location.hash = "#/pos"; return; }
+  if (e.key === "F9" && e.ctrlKey && e.shiftKey) { e.preventDefault(); if (state.user) openService(); return; }
   const now = performance.now();
   if (e.key === "Enter") {
     const code = buf;

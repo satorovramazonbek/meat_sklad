@@ -98,7 +98,19 @@ def main():
         srv.login(); pc.login()
         pc("/api/sync/config", {"url": SRV, "key": "noto'g'ri", "interval_minutes": 20}, "PUT")
         check("noto'g'ri kalit rad etiladi", "403" in pc("/api/sync/now", {})["last_error"])
-        pc("/api/sync/config", {"url": SRV, "key": KEY, "interval_minutes": 20}, "PUT")
+        try:
+            pc("/api/sync/config", {"url": "https://boshqa.uz", "key": "x", "interval_minutes": 20}, "PUT"); changed = True
+        except AssertionError as e:
+            changed = "403" not in str(e)
+        check("kalitni bilmasdan server manzilini o'zgartirib bo'lmaydi", not changed)
+        try:
+            pc("/api/sync/config/unlock", {"current_key": "xato"}); opened = True
+        except AssertionError:
+            opened = False
+        check("noto'g'ri kalit bilan xizmat oynasi ochilmaydi", not opened)
+        check("to'g'ri kalit bilan ochiladi", pc("/api/sync/config/unlock", {"current_key": "noto'g'ri"})["url"] == SRV)
+        check("kalit saqlangach sozlama yashirin", pc("/api/sync/config").get("locked") is True)
+        pc("/api/sync/config", {"url": SRV, "key": KEY, "interval_minutes": 20, "current_key": "noto'g'ri"}, "PUT")
 
         r = pc("/api/sync/now", {})
         check(f"1-sinxron xatosiz (yuborildi {r['last_stats'].get('sent')})", not r["last_error"])

@@ -6,6 +6,7 @@
 import gzip
 import hmac
 import json
+import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
@@ -36,9 +37,32 @@ def _server(request: Request):
 
 
 # ---------------- kompyuter ----------------
+# Sinxron sozlamasi — xizmat (o'rnatuvchi) uchun. Kalit saqlangan bo'lsa, ko'rish va o'zgartirish
+# uchun o'sha kalitni bilish kerak: do'kon admini ham uni ko'ra olmaydi va server manzilini almashtira olmaydi.
+def _check_key(given: str):
+    c = sync.load()
+    if c["key"] and not hmac.compare_digest((given or "").strip().encode(), c["key"].encode()):
+        time.sleep(1)  # taxmin qilib topishni sekinlashtiradi
+        raise HTTPException(403, "Xizmat kaliti noto'g'ri")
+
+
 @router.get("/config")
 def get_config(_=Depends(admin_only)):
     _local()
+    p = sync.public()
+    if p["has_key"]:
+        return {"locked": True, "has_key": True, "default_url": p["default_url"]}
+    return p
+
+
+class UnlockIn(BaseModel):
+    current_key: str = ""
+
+
+@router.post("/config/unlock")
+def unlock(data: UnlockIn, _=Depends(admin_only)):
+    _local()
+    _check_key(data.current_key)
     return sync.public()
 
 
@@ -46,11 +70,13 @@ class SyncIn(BaseModel):
     url: str = ""
     key: str = ""
     interval_minutes: int = 20
+    current_key: str = ""
 
 
 @router.put("/config")
 def put_config(data: SyncIn, _=Depends(admin_only)):
     _local()
+    _check_key(data.current_key)
     try:
         return sync.public(sync.update(data.url, data.key, data.interval_minutes))
     except ValueError as e:

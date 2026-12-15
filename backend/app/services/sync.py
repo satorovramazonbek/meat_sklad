@@ -4,6 +4,7 @@ Sozlamalar DATA_DIR/sync.json da (bazada emas — kalit boshqa tomonga ketmasin)
 Bir sikl: 1) o'zgarishlarni yuborish (push)  2) serverdagi o'zgarishlarni olish (pull).
 """
 import gzip
+import os
 import json
 import threading
 import time
@@ -14,6 +15,8 @@ from datetime import datetime, timedelta
 from ..config import DATA_DIR
 
 CONF = DATA_DIR / "sync.json"
+# Server manzili (hozircha). Domen almashsa — shu yerda va xizmat oynasida o'zgartiriladi.
+DEFAULT_URL = os.getenv("SYNC_DEFAULT_URL", "https://sklad.ramazonbek.uz")
 INTERVALS = [0, 5, 10, 20, 30, 60, 120]   # daqiqa; 0 = faqat qo'lda
 DEFAULT = {"url": "", "key": "", "interval_minutes": 20, "last_ok": None, "last_attempt": None,
            "last_error": "", "last_push_rev": 0, "last_pull_rev": 0, "last_stats": {}}
@@ -64,7 +67,7 @@ def public(c: dict | None = None) -> dict:
         base = c["last_ok"] or c["last_attempt"]
         nxt = (datetime.fromisoformat(base) + timedelta(minutes=c["interval_minutes"])).isoformat(timespec="seconds") \
             if base else datetime.now().isoformat(timespec="seconds")
-    return {"url": c["url"], "has_key": bool(c["key"]), "interval_minutes": c["interval_minutes"],
+    return {"url": c["url"], "default_url": DEFAULT_URL, "has_key": bool(c["key"]), "interval_minutes": c["interval_minutes"],
             "intervals": INTERVALS, "last_ok": c["last_ok"], "last_attempt": c["last_attempt"],
             "last_error": c["last_error"], "last_stats": c.get("last_stats") or {}, "next": nxt}
 
