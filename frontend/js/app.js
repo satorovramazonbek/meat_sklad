@@ -75,12 +75,14 @@ function brand() {
 
 function renderLogin(root) {
   root.innerHTML = `<div class="auth"><form class="card stack" autocomplete="on">${brand()}
-    <div class="field"><label>Login</label><input class="input" name="username" autocomplete="username" required autofocus></div>
-    <div class="field"><label>Parol</label><input class="input" type="password" name="password" autocomplete="current-password" required></div>
+    <div class="field hidden" id="uf"><label>Login</label><input class="input" name="username" autocomplete="username"></div>
+    <div class="field"><label>Parol</label><input class="input big" type="password" name="password" autocomplete="current-password" required autofocus></div>
     <div class="muted hidden" id="err" style="color:var(--bad)"></div>
-    <button class="btn primary lg block">Kirish</button></form></div>`;
+    <button class="btn primary lg block">Kirish</button>
+    <button type="button" class="btn ghost sm" id="byname" style="align-self:center">Login bilan kirish</button></form></div>`;
   const f = $("form", root);
-  $("input", f).focus();
+  f.password.focus();
+  $("#byname", f).onclick = () => { $("#uf", f).classList.remove("hidden"); $("#byname", f).remove(); f.username.focus(); };
   f.onsubmit = async (e) => {
     e.preventDefault();
     try {

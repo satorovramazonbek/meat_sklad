@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException
+import time
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -19,7 +21,7 @@ THEMES = {"light", "dark", "sepia", "night", "forest", "contrast"}
 
 
 class LoginIn(BaseModel):
-    username: str
+    username: str = ""     # bo'sh — faqat parol bilan kirish (parol egasini o'zi topadi)
     password: str
 
 
@@ -80,11 +82,53 @@ def setup(data: SetupIn, db: Session = Depends(get_db)):
 
 
 @router.post("/auth/login")
-def login(data: LoginIn, db: Session = Depends(get_db)):
-    u = db.scalar(select(User).where(User.username == data.username.strip().lower()))
-    if not u or not u.is_active or not verify_password(data.password, u.password_hash):
-        raise HTTPException(401, "Login yoki parol noto'g'ri")
-    return {"token": make_token(u), "user": user_out(u)}
+def login(data: LoginIn, request: Request, db: Session = Depends(get_db)):
+    ip = request.client.host if request.client else "?"
+    _throttle(ip)
+    name = data.username.strip().lower()
+    if name:
+        u = db.scalar(select(User).where(User.username == name))
+        found = [u] if u and u.is_active and verify_password(data.password, u.password_hash) else []
+    else:
+        found = _by_password(db, data.password)
+    if len(found) > 1:
+        raise HTTPException(400, "Bu parol bir nechta foydalanuvchida bor — «Login bilan kirish» ni bosing")
+    if not found:
+        _fail(ip)
+        time.sleep(0.5)
+        raise HTTPException(401, "Parol noto'g'ri" if not name else "Login yoki parol noto'g'ri")
+    _fails.pop(ip, None)
+    return {"token": make_token(found[0]), "user": user_out(found[0])}
+
+
+# Faqat parol bilan kirish: parol egasi qidiriladi (Telegram bot yaratgan tg… hisoblari bundan mustasno)
+def _by_password(db: Session, pw: str, exclude_id: int = 0) -> list:
+    if not pw:
+        return []
+    return [u for u in db.scalars(select(User).where(User.is_active.is_(True), User.id != exclude_id))
+            if not (u.username.startswith("tg") and u.username[2:].isdigit()) and verify_password(pw, u.password_hash)]
+
+
+def _unique_pw(db: Session, pw: str, uid: int = 0):
+    if _by_password(db, pw, uid):
+        raise HTTPException(400, "Bu parol boshqa foydalanuvchida bor — boshqa parol tanlang (parol bilan kirishda adashmasin)")
+
+
+# Parol terib topishdan himoya: bir manzildan 10 daqiqada 8 ta xato — 10 daqiqa kutish
+_fails: dict = {}
+
+
+def _throttle(ip: str):
+    n, t0 = _fails.get(ip, (0, 0.0))
+    if time.time() - t0 > 600:
+        _fails.pop(ip, None)
+    elif n >= 8:
+        raise HTTPException(429, "Ko'p marta noto'g'ri parol kiritildi. 10 daqiqadan keyin urinib ko'ring")
+
+
+def _fail(ip: str):
+    n, t0 = _fails.get(ip, (0, 0.0))
+    _fails[ip] = (n + 1, t0 if n and time.time() - t0 <= 600 else time.time())
 
 
 @router.post("/auth/telegram")
@@ -127,6 +171,7 @@ def change_password(data: PasswordIn, user: User = Depends(current_user), db: Se
         raise HTTPException(400, "Eski parol noto'g'ri")
     if len(data.new_password) < 4:
         raise HTTPException(400, "Yangi parol kamida 4 belgi bo'lsin")
+    _unique_pw(db, data.new_password, user.id)
     user.password_hash = hash_password(data.new_password)
     db.merge(user)
     db.commit()
@@ -160,6 +205,7 @@ def _apply(u: User, data: UserIn, db: Session):
     if data.password:
         if len(data.password) < 4:
             raise HTTPException(400, "Parol kamida 4 belgi")
+        _unique_pw(db, data.password, u.id or 0)
         u.password_hash = hash_password(data.password)
 
 
