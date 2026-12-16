@@ -435,6 +435,25 @@ table.t { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
   .t th { padding: 9px var(--s3); }
   .t td { padding: 10px var(--s3); }
 
+  /* Keng jadvallar -> kartochkalar (app.js: cardify). Sarlavha katagi yuqorida, qolganlari 2 ustunda "nom / qiymat" */
+  table.t.cardify, table.t.cardify > tbody { display: block; width: 100%; }
+  table.t.cardify > thead { display: none; }
+  table.t.cardify > tbody > tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px var(--s4);
+    padding: 14px var(--s4); border-bottom: 1px solid var(--border); }
+  table.t.cardify > tbody > tr:last-child { border-bottom: 0; }
+  table.t.cardify > tbody > tr > td { display: block; padding: 0; border: 0; text-align: left; white-space: normal; min-width: 0;
+    overflow-wrap: anywhere; font-size: var(--fs-md); }
+  table.t.cardify > tbody > tr > td[data-label]::before { content: attr(data-label); display: block; font-size: .6667rem; font-weight: 650;
+    text-transform: uppercase; letter-spacing: .06em; color: var(--faint); margin-bottom: 2px; text-decoration: none; }
+  table.t.cardify > tbody > tr > td.c-title { grid-column: 1 / -1; order: -1; font-weight: 650; font-size: 1rem; }
+  table.t.cardify > tbody > tr > td.c-title::before { display: none; }
+  table.t.cardify > tbody > tr > td.c-act, table.t.cardify > tbody > tr > td.c-full { grid-column: 1 / -1; }
+  table.t.cardify > tbody > tr > td.c-act:empty, table.t.cardify > tbody > tr > td.c-empty { display: none; }
+  table.t.cardify > tbody > tr > td.c-act { display: flex; justify-content: flex-end; gap: var(--s2); }
+  table.t.cardify > tbody > tr.click:hover td { background: transparent; }
+  table.t.cardify > tbody > tr.click:active { background: var(--hover); }
+  html.touch table.t.cardify > tbody > tr > td { padding: 0; }
+
   .tabs { margin: 0 calc(var(--s4) * -1) var(--s4); padding: 0 var(--s4); }
 
   /* Kassa */

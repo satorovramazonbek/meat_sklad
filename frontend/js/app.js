@@ -227,4 +227,30 @@ document.addEventListener("scan", (e) => {
 });
 
 window.addEventListener("unhandledrejection", (e) => { if (e.reason && e.reason.message) toast(e.reason.message, "bad"); });
+// ---------- Telefonda keng jadvallar kartochka ko'rinishida ----------
+// 5+ ustunli har bir jadval katagiga ustun nomi (data-label) yoziladi; kartochka ko'rinishini CSS faqat
+// telefon kengligida yoqadi — kompyuterda jadval avvalgidek qoladi. Sahifalar kodi o'zgarmaydi.
+const TITLE_COLS = ["tovar", "xaridor", "chek", "ism"];
+function cardify(t) {
+  const ths = [...t.querySelectorAll(":scope > thead th")].map((th) => th.textContent.trim());
+  if (ths.length < 5) return t.classList.remove("cardify");
+  t.classList.add("cardify");
+  let ki = ths.findIndex((x) => TITLE_COLS.includes(x.toLowerCase()));
+  if (ki < 0) ki = 0;
+  t.querySelectorAll(":scope > tbody > tr").forEach((tr) => {
+    [...tr.children].forEach((td, i) => {
+      if (td.colSpan > 1) return td.classList.add("c-full");
+      if (ths[i]) td.dataset.label = ths[i]; else { td.removeAttribute("data-label"); td.classList.add("c-act"); }
+      td.classList.toggle("c-title", i === ki);
+      td.classList.toggle("c-empty", !td.textContent.trim() && !td.querySelector("img,svg,input,button,select"));
+    });
+  });
+}
+let cardQueued = false;
+new MutationObserver(() => {
+  if (cardQueued) return;
+  cardQueued = true;
+  requestAnimationFrame(() => { cardQueued = false; document.querySelectorAll("table.t").forEach(cardify); });
+}).observe(document.body, { childList: true, subtree: true });
+
 boot();
