@@ -52,6 +52,7 @@ async function boot() {
     state.syncedAt = st.synced_at || null;
     state.onlyLoc = st.only_loc || "";
     state.version = st.version || "";
+    if (st.needs_setup && st.connecting && !sessionStorage.getItem("skipConnect")) return renderConnecting(root, st);
     if (st.needs_setup) return renderSetup(root);
     if (!state.token && tg) {
       try {
@@ -101,6 +102,21 @@ function renderLogin(root) {
       location.reload();
     } catch (err) { const el = $("#err"); el.textContent = err.message; el.classList.remove("hidden"); }
   };
+}
+
+// Ulangan o'rnatuvchi birinchi marta ochildi: server foydalanuvchilar va tovarlarni olib kelguncha kutamiz
+function renderConnecting(root, st) {
+  const t0 = Number(sessionStorage.getItem("connT0") || Date.now());
+  sessionStorage.setItem("connT0", String(t0));
+  const late = Date.now() - t0 > 3 * 60 * 1000;
+  root.innerHTML = `<div class="auth"><div class="card stack">${brand()}
+    <h2 style="margin:0">Serverga ulanmoqda…</h2>
+    <p class="muted" style="margin:0">Foydalanuvchilar va tovarlar serverdan olinmoqda. Hech narsa kiritmang — bu 1–2 daqiqa davom etadi,
+      keyin parol so'raydigan oyna o'zi chiqadi.</p>
+    ${st.connect_error ? `<p class="muted" style="margin:0;color:var(--bad)">${esc(st.connect_error)}<br>Internet ulanganini tekshiring.</p>` : ""}
+    ${late ? `<button class="btn ghost sm" id="skip" style="align-self:center">Serversiz sozlash (tavsiya etilmaydi)</button>` : ""}</div></div>`;
+  if ($("#skip")) $("#skip").onclick = () => { sessionStorage.setItem("skipConnect", "1"); location.reload(); };
+  setTimeout(() => location.reload(), 5000);
 }
 
 function renderSetup(root) {

@@ -55,6 +55,12 @@ def status(db: Session = Depends(get_db)):
     if APP_MODE == "server" and not ONLY_LOC:
         from ..services.replica import last_seen
         out["synced_at"] = last_seen(db)   # kompyuter oxirgi marta qachon sinxronlangan
+    if APP_MODE == "local" and out["needs_setup"]:
+        # Ulangan o'rnatuvchi: server foydalanuvchilarni olib kelguncha "Birinchi sozlash" ko'rsatilmaydi
+        from ..services import sync as sync_service
+        c, pp = sync_service.load(), sync_service._preset_path()
+        out["connecting"] = bool((pp and pp.exists()) or (c["key"] and not c["last_ok"]))
+        out["connect_error"] = c.get("last_error") or ""
     return out
 
 
