@@ -574,6 +574,114 @@ def on_guest(chat, frm, kind, text, mid):
     on_text(chat, user, "/start")
 
 
+# ---------------- nazorat: disk va kunlik zaxira egasining Telegramiga ----------------
+BACKUP_HOUR = int(os.environ.get("BOT_BACKUP_HOUR", "21"))   # har kuni shu soatdan keyin (server vaqti)
+DISK_MIN_FREE_GB = float(os.environ.get("DISK_MIN_FREE_GB", "2"))
+
+
+def _admin_chats() -> list[int]:
+    from sqlalchemy import select
+    from app.models import User
+    with _db() as db:
+        return [u.telegram_id for u in db.scalars(select(User).where(User.role == "admin", User.is_active,
+                                                                      User.telegram_id.is_not(None)))]
+
+
+def _state_file():
+    from app.config import DATA_DIR
+    return DATA_DIR / "bot_state.json"
+
+
+def _state() -> dict:
+    try:
+        return json.loads(_state_file().read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _save_state(s: dict):
+    _state_file().write_text(json.dumps(s), encoding="utf-8")
+
+
+def send_file(chat: int, name: str, data: bytes, caption: str = ""):
+    """Telegram sendDocument (multipart) — tashqi kutubxonasiz."""
+    b = "----gs" + os.urandom(8).hex()
+    parts = []
+    for k, v in (("chat_id", str(chat)), ("caption", caption), ("parse_mode", "HTML")):
+        parts.append(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+    parts.append(f'--{b}\r\nContent-Disposition: form-data; name="document"; filename="{name}"\r\n'
+                 f'Content-Type: application/octet-stream\r\n\r\n'.encode() + data + b"\r\n")
+    parts.append(f"--{b}--\r\n".encode())
+    req = urllib.request.Request(TG + "sendDocument", data=b"".join(parts),
+                                 headers={"Content-Type": f"multipart/form-data; boundary={b}"})
+    with urllib.request.urlopen(req, timeout=120, context=SSL_CTX) as r:
+        return json.loads(r.read())
+
+
+def daily_backup(force: bool = False) -> int:
+    """Bazaning izchil nusxasi (gzip) egasi(lar)ning Telegramiga — server buzilsa ham ma'lumot qoladi."""
+    import gzip
+    import sqlite3
+    import tempfile
+    from app.services import backup as bk
+    src = bk.db_path()
+    chats_ = _admin_chats()
+    if not src or not src.exists() or not chats_:
+        return 0
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d) / "copy.db"
+        s, t = sqlite3.connect(src), sqlite3.connect(tmp)
+        try:
+            s.backup(t)
+        finally:
+            t.close(); s.close()
+        data = gzip.compress(tmp.read_bytes(), 9)
+    if len(data) > 45 * 1024 * 1024:
+        for c in chats_:
+            send(c, "⚠️ Baza nusxasi Telegram uchun juda katta (45 MB dan ortiq) — zaxirani boshqa usulda olish kerak.")
+        return 0
+    name = f"gosht_sklad_{date.today():%Y-%m-%d}.db.gz"
+    n = 0
+    for c in chats_:
+        try:
+            send_file(c, name, data, f"🗄 Kunlik zaxira nusxa · {date.today():%d.%m.%Y}\n"
+                                     "Saqlab qo'ying. Server buzilsa, shu fayldan tiklanadi. Begonaga yubormang.")
+            n += 1
+        except Exception as e:
+            print("zaxira yuborilmadi:", e)
+    return n
+
+
+def check_disk() -> str:
+    import shutil
+    from app.config import DATA_DIR
+    u = shutil.disk_usage(DATA_DIR)
+    free_gb, pct = u.free / 1024 ** 3, u.used * 100 / u.total
+    if free_gb < DISK_MIN_FREE_GB or pct >= 92:
+        return f"⚠️ <b>Server diski to'lmoqda</b>: {pct:.0f}% band, {free_gb:.1f} GB bo'sh.\nDisk to'lsa, sotuvlar saqlanmay qoladi — joy bo'shatish kerak."
+    return ""
+
+
+def watchdog():
+    from datetime import datetime
+    while True:
+        try:
+            st_ = _state()
+            now = datetime.now()
+            if now.hour >= BACKUP_HOUR and st_.get("backup") != date.today().isoformat():
+                if daily_backup():
+                    st_["backup"] = date.today().isoformat()
+            msg = check_disk()
+            if msg and time.time() - st_.get("disk_alert", 0) > 12 * 3600:
+                for c in _admin_chats():
+                    send(c, msg)
+                st_["disk_alert"] = time.time()
+            _save_state(st_)
+        except Exception as e:
+            print("nazorat:", repr(e))
+        time.sleep(1800)
+
+
 def main():
     if not TOKEN:
         print("TELEGRAM_BOT_TOKEN berilmagan — bot ishga tushmadi.")
@@ -597,6 +705,8 @@ def main():
         except Exception as e:
             print("Telegram'ga ulanib bo'lmadi:", e); time.sleep(10)
     print(f"Bot ishlayapti: @{me['username']}  (API: {API_URL})")
+    import threading
+    threading.Thread(target=watchdog, name="watchdog", daemon=True).start()
     offset = 0
     while True:
         try:
