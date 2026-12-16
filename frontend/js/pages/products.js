@@ -1,5 +1,5 @@
 import { withNumpad } from "../touch.js";
-import { $, $$, api, canEdit, canStock, shopOnly, LOCS, locName, state, stk, confirmBox, promptBox, dt, esc, fail, formData, h, icon, isAdmin, modal, money, moneyInput, parseNum, qty, som, toast, unitName } from "../core.js";
+import { $, $$, api, canEdit, canStock, giveMode, oneLoc, shopOnly, LOCS, locName, state, stk, confirmBox, promptBox, dt, esc, fail, formData, h, icon, isAdmin, modal, money, moneyInput, parseNum, qty, som, toast, unitName } from "../core.js";
 import { labelDialog } from "./labels.js";
 
 let root, cats = [], catId = 0, archived = false;
@@ -42,12 +42,12 @@ async function load() {
   if (!root || !root.isConnected) return;
   const list = await api(`/api/products?active=${!archived}&q=${encodeURIComponent($("#q", root).value)}${catId ? "&category_id=" + catId : ""}`);
   const kg = (l) => list.filter((p) => p.unit === "kg").reduce((s, p) => s + stk(p, l), 0);
-  const locs = shopOnly() ? ["shop"] : ["shop", "sklad"];
-  $("#sum", root).textContent = `${list.length} ta tovar · do'konda ${qty(kg("shop"), "kg")}` + (shopOnly() ? "" : ` · skladda ${qty(kg("sklad"), "kg")}`);
+  const locs = oneLoc() ? [oneLoc()] : ["shop", "sklad"];
+  $("#sum", root).textContent = `${list.length} ta tovar · ` + locs.map((l) => `${locName(l).toLowerCase()}da ${qty(kg(l), "kg")}`).join(" · ");
   const box = $("#list", root);
   if (!list.length) { box.innerHTML = `<div class="empty">${icon("box")}Tovar yo'q</div>`; return; }
   box.innerHTML = `<table class="t"><thead><tr><th>Tovar</th><th class="hide-m">Kategoriya</th><th class="num">PLU</th>
-    <th class="num">Narx</th>${isAdmin() ? '<th class="num hide-m">Tannarx</th>' : ""}${shopOnly() ? '<th class="num">Qoldiq</th>' : '<th class="num">Do\'kon</th><th class="num">Sklad</th>'}</tr></thead><tbody>
+    <th class="num">Narx</th>${isAdmin() ? '<th class="num hide-m">Tannarx</th>' : ""}${oneLoc() ? '<th class="num">Qoldiq</th>' : '<th class="num">Do\'kon</th><th class="num">Sklad</th>'}</tr></thead><tbody>
     ${list.map((p) => `<tr class="click" data-id="${p.id}"><td><b>${esc(p.name)}</b>${p.barcode ? `<div class="faint">${esc(p.barcode)}</div>` : ""}</td>
       <td class="hide-m muted">${esc(p.category)}</td><td class="num">${p.plu}</td><td class="num">${money(p.price)}<span class="faint">/${unitName(p.unit)}</span></td>
       ${isAdmin() ? `<td class="num hide-m muted">${money(p.cost_price)}</td>` : ""}
@@ -63,12 +63,12 @@ async function openProduct(id) {
   const moves = await api(`/api/stock/moves?product_id=${id}&date_from=2000-01-01&limit=200`);
   const body = h(`<div class="stack">
     <div class="grid g4">
-      <div class="card stat"><div class="lbl">${shopOnly() ? "Qoldiq" : "Qoldiq: do'kon / sklad"}</div><div class="val" style="font-size:1.25rem">${qty(p.stock, p.unit)}${shopOnly() ? "" : ` <span class="faint">/</span> ${qty(p.wh_stock || 0, p.unit)}`}</div><div class="sub">minimal ${qty(p.min_stock, p.unit)}</div></div>
+      <div class="card stat"><div class="lbl">${oneLoc() ? "Qoldiq" : "Qoldiq: do'kon / sklad"}</div><div class="val" style="font-size:1.25rem">${oneLoc() ? qty(stk(p, oneLoc()), p.unit) : `${qty(p.stock, p.unit)} <span class="faint">/</span> ${qty(p.wh_stock || 0, p.unit)}`}</div><div class="sub">minimal ${qty(p.min_stock, p.unit)}</div></div>
       <div class="card stat"><div class="lbl">Sotish narxi</div><div class="val">${money(p.price)}</div><div class="sub">1 ${unitName(p.unit)}</div></div>
       ${isAdmin() ? `<div class="card stat"><div class="lbl">Tannarx</div><div class="val">${money(p.cost_price)}</div><div class="sub">ustama ${p.cost_price ? Math.round(((p.price - p.cost_price) / p.cost_price) * 100) : 0}%</div></div>
-      <div class="card stat"><div class="lbl">Ombordagi qiymati</div><div class="val" style="font-size:1.2rem">${som(Math.max(0, stk(p, "shop") + (shopOnly() ? 0 : stk(p, "sklad"))) * p.cost_price)}</div></div>` : ""}
+      <div class="card stat"><div class="lbl">Ombordagi qiymati</div><div class="val" style="font-size:1.2rem">${som(Math.max(0, oneLoc() ? stk(p, oneLoc()) : stk(p, "shop") + stk(p, "sklad")) * p.cost_price)}</div></div>` : ""}
     </div>
-    <div class="row">${canStock() ? `<button class="btn primary" data-a="in">${icon("in")} Kirim</button>${shopOnly() ? "" : `<button class="btn" data-a="tr">${icon("refresh")} Ko'chirish</button>`}<button class="btn" data-a="off">${icon("minus")} Hisobdan chiqarish</button>
+    <div class="row">${canStock() ? `<button class="btn primary" data-a="in">${icon("in")} Kirim</button>${shopOnly() ? "" : giveMode() ? `<button class="btn" data-a="tr">${icon("out")} Do'konga berish</button>` : `<button class="btn" data-a="tr">${icon("refresh")} Ko'chirish</button>`}<button class="btn" data-a="off">${icon("minus")} Hisobdan chiqarish</button>
       <button class="btn" data-a="adj">${icon("scale")} Inventarizatsiya</button><button class="btn" data-a="mk">${icon("meat")} Tayyorlash</button>${canEdit() ? `<button class="btn" data-a="ed">${icon("edit")} Tahrirlash</button>` : ""}` : ""}
       <button class="btn w" data-a="lbl">${icon("barcode")} Yorliq</button>
       ${canEdit() ? `<span class="sp"></span><button class="btn danger" data-a="del">${icon("trash")}</button>` : ""}</div>
@@ -214,7 +214,34 @@ async function manageCategories() {
 }
 
 // Ko'chirish: odatda skladdan do'konga
+// Sklad serveri (do'kon bazasi alohida): skladdan do'konga berish — faqat sklad qoldig'idan ayiriladi,
+// tarixda "Do'konga ... berildi" deb qoladi.
+function giveDialog(p, done) {
+  const body = h(`<form class="stack">
+    <div class="card stat"><div class="lbl">Skladda</div><div class="val">${qty(stk(p, "sklad"), p.unit)}</div></div>
+    <div class="field"><label>Do'konga qancha berildi (${unitName(p.unit)})</label><input class="input big" name="qty" inputmode="decimal" required></div>
+    <div class="row"><button type="button" class="btn sm" id="all">Hammasini</button></div>
+    <div class="field"><label>Kim olib ketdi (ism, mashina)</label><input class="input" name="receiver"></div>
+    <div class="field"><label>Izoh (masalan: 10 karobka)</label><input class="input" name="note"></div>
+    <p class="faint" style="margin:0;font-size:.85rem">Sklad qoldig'idan ayiriladi va sklad tarixida «Do'konga berildi» deb yoziladi. Do'konning bazasi alohida — u yerda kirim do'kon dasturida qilinadi.</p></form>`);
+  const m = modal({ title: "Do'konga berish: " + p.name, body, foot: `<button class="btn" data-c>Bekor</button><button class="btn primary" data-ok>${icon("out")} Do'konga berish</button>` });
+  $("#all", body).onclick = () => { body.qty.value = String(stk(p, "sklad")).replace(".", ","); };
+  const ok = async () => {
+    const q = parseNum(body.qty.value);
+    if (!(q > 0)) return fail(new Error("Miqdorni kiriting"));
+    try {
+      await api("/api/stock/transfer", { method: "POST", body: { product_id: p.id, qty: q, from_loc: "sklad", to_loc: "shop", receiver: body.receiver.value, note: body.note.value } });
+      m.close(); toast(`${p.name}: ${qty(q, p.unit)} do'konga berildi`, "ok"); done && done();
+    } catch (e) { fail(e); }
+  };
+  $("[data-ok]", m.el).onclick = ok;
+  $("[data-c]", m.el).onclick = m.close;
+  body.onsubmit = (e) => { e.preventDefault(); ok(); };
+  withNumpad(m, "[name=qty]", ok);
+}
+
 export function transferDialog(p, done) {
+  if (giveMode()) return giveDialog(p, done);
   let from = "sklad";   // odatda skladdan do'konga
   const body = h(`<form class="stack">
     <div class="seg full" id="dir"><button type="button" data-f="sklad">Sklad → Do'kon</button><button type="button" data-f="shop">Do'kon → Sklad</button></div>

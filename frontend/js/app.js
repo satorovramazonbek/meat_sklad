@@ -1,4 +1,4 @@
-import { $, $$, api, applyTheme, canStock, dt, esc, fail, h, icon, isAdmin, isTelegram, LOCS, logout, setLoc, shopOnly, state, toast } from "./core.js";
+import { $, $$, api, applyTheme, canStock, dt, esc, fail, h, icon, isAdmin, isTelegram, LOCS, logout, oneLoc, setLoc, state, toast } from "./core.js";
 import { waitDesktop } from "./print.js";
 const openService = (...a) => import("./pages/settings.js").then((m) => m.openService(...a)).catch(fail);
 import { initTouch } from "./touch.js";
@@ -40,6 +40,7 @@ async function boot() {
     state.mode = st.mode || "online";
     state.readOnly = false;
     state.syncedAt = st.synced_at || null;
+    state.onlyLoc = st.only_loc || "";
     state.version = st.version || "";
     if (st.needs_setup) return renderSetup(root);
     if (!state.token && tg) {
@@ -56,7 +57,7 @@ async function boot() {
     if (!state.token) return renderLogin(root);
     state.user = await api("/api/auth/me");
     if (state.user.location) setLoc(state.user.location);
-    if (shopOnly()) setLoc("shop");
+    if (oneLoc()) setLoc(oneLoc());
     state.settings = await api("/api/settings");
     applyTheme(tgTheme(state.user.theme || localStorage.getItem("theme")));
     await waitDesktop;
@@ -132,7 +133,7 @@ function renderShell(root) {
       <div class="seg loc-sw ${state.user.location ? "fixed" : ""}" id="locsw" title="Qaysi joy bilan ishlayapsiz">${Object.entries(LOCS).filter(([k]) => !state.user.location || k === state.user.location).map(([k, n]) =>
         `<button data-l="${k}" class="${state.loc === k ? "on" : ""}">${icon(k === "sklad" ? "box" : "cart")} ${n}</button>`).join("")}</div>
       <div class="sp"></div><div id="tb-actions" class="row"></div>
-      ${state.mode === "server" ? `<span class="ro-banner ${state.syncedAt ? "" : "off"}" title="Do'kon kompyuteri oxirgi sinxron: ${esc(state.syncedAt ? dt(state.syncedAt) : "hali ulanmagan")}">${icon("refresh")} <span class="lbl-long">Kompyuter:</span> <span class="lbl-t">${esc(state.syncedAt ? dt(state.syncedAt) : "hali ulanmagan")}</span></span>`
+      ${state.mode === "server" && !state.onlyLoc ? `<span class="ro-banner ${state.syncedAt ? "" : "off"}" title="Do'kon kompyuteri oxirgi sinxron: ${esc(state.syncedAt ? dt(state.syncedAt) : "hali ulanmagan")}">${icon("refresh")} <span class="lbl-long">Kompyuter:</span> <span class="lbl-t">${esc(state.syncedAt ? dt(state.syncedAt) : "hali ulanmagan")}</span></span>`
         : state.mode === "local" ? "" : `<span class="conn hide-m"><i></i><span>Onlayn</span></span>`}</header>
       <section class="content" id="page"></section></div>
     <nav class="bottom-nav">${mob}</nav></div>`;
@@ -162,7 +163,7 @@ async function route() {
   const p = PAGES[key];
   $$(".nav a, .bottom-nav a").forEach((a) => a.classList.toggle("active", a.dataset.page === key));
   $("#title").textContent = p.title;
-  $("#locsw").style.visibility = p.loc && !shopOnly() ? "" : "hidden";
+  $("#locsw").style.display = p.loc && !oneLoc() ? "" : "none";
   $("#tb-actions").innerHTML = "";
   const mn = $(".main"); if (mn) mn.scrollTop = 0;
   if (current && current.destroy) current.destroy();

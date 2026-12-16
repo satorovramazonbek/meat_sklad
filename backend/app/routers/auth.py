@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 import hmac
 
-from ..config import APP_MODE, SYNC_KEY, TELEGRAM_BOT_TOKEN
+from ..config import APP_MODE, ONLY_LOC, SYNC_KEY, TELEGRAM_BOT_TOKEN
 from ..version import VERSION
 from ..db import get_db
 from ..models import User
@@ -49,8 +49,8 @@ class UserIn(BaseModel):
 @router.get("/status")
 def status(db: Session = Depends(get_db)):
     out = {"needs_setup": db.scalar(select(func.count(User.id))) == 0,
-           "telegram": bool(TELEGRAM_BOT_TOKEN), "mode": APP_MODE, "version": VERSION}
-    if APP_MODE == "server":
+           "telegram": bool(TELEGRAM_BOT_TOKEN), "mode": APP_MODE, "version": VERSION, "only_loc": ONLY_LOC}
+    if APP_MODE == "server" and not ONLY_LOC:
         from ..services.replica import last_seen
         out["synced_at"] = last_seen(db)   # kompyuter oxirgi marta qachon sinxronlangan
     return out

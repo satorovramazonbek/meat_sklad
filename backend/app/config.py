@@ -42,5 +42,8 @@ TOKEN_HOURS = int(os.getenv("TOKEN_HOURS", "72"))
 # faqat WebApp kirishini tekshirish va /start tugmasi uchun).
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
+# Faqat bitta joy bilan ishlaydigan server: ONLY_LOC=sklad — sklad o'z bazasi bilan, do'kon (exe) unga ulanmaydi.
+# Skladdan do'konga mol "berilganda" faqat sklad qoldig'idan ayiriladi va tarixda "Do'konga berildi" deb yoziladi.
+ONLY_LOC = os.getenv("ONLY_LOC", "").strip().lower() if os.getenv("ONLY_LOC", "").strip().lower() in ("shop", "sklad") else ""
 
 FRONTEND_DIR = Path(os.getenv("FRONTEND_DIR", str(ROOT_DIR / "frontend")))

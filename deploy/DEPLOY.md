@@ -37,6 +37,8 @@ SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')
 SYNC_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
 TELEGRAM_BOT_TOKEN=
 WEBAPP_URL=https://DOMEN
+# Sklad o'z bazasi bilan (do'kon exe'si ulanmaydi). Bo'sh qoldirilsa — do'kon+sklad sinxron rejimi.
+ONLY_LOC=sklad
 EOT
 chmod 600 /etc/gosht-sklad.env
 ```

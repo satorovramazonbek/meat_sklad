@@ -8,7 +8,8 @@ from ..models import Category, Product, SaleItem, StockMove, User
 from ..security import admin_only, current_user
 from ..services import settings as st
 from ..services.barcode import parse_weight_code
-from .common import product_out, to_qty
+from ..config import ONLY_LOC
+from .common import add_stock, product_out, to_qty
 
 router = APIRouter(prefix="/api", tags=["catalog"])
 
@@ -155,9 +156,10 @@ def add_product(data: ProductIn, db: Session = Depends(get_db), user: User = Dep
     db.flush()
     if data.initial_stock:
         q = to_qty(data.initial_stock, p.unit)
-        p.stock = q
+        loc = ONLY_LOC or "shop"   # sklad serverida boshlang'ich qoldiq skladga yoziladi
+        add_stock(p, loc, q)
         db.add(StockMove(product_id=p.id, kind="in", qty=q, cost_price=p.cost_price,
-                         note="Boshlang'ich qoldiq", user_id=user.id))
+                         note="Boshlang'ich qoldiq", user_id=user.id, location=loc))
     db.commit()
     return product_out(p)
 
@@ -167,7 +169,7 @@ def edit_product(pid: int, data: ProductIn, db: Session = Depends(get_db), _=Dep
     p = db.get(Product, pid)
     if not p:
         raise HTTPException(404, "Tovar topilmadi")
-    if p.unit != data.unit and p.stock != 0:
+    if p.unit != data.unit and (p.stock != 0 or (p.wh_stock or 0) != 0):
         raise HTTPException(400, "Qoldig'i bor tovarning o'lchov birligini o'zgartirib bo'lmaydi")
     _check_unique(db, p, data)
     db.commit()

@@ -153,7 +153,7 @@ function editUser(u) {
     <div class="field"><label>Login</label><input class="input" name="username" required value="${esc(u?.username || "")}"></div>
     <div class="field"><label>${u ? "Yangi parol (bo'sh — o'zgarmaydi)" : "Parol"}</label><input class="input" name="password" type="password"></div>
     <div class="field"><label>Rol</label><select class="input" name="role">${Object.entries(ROLES).map(([k, n]) => `<option value="${k}" ${(u?.role || "seller") === k ? "selected" : ""}>${n}</option>`).join("")}</select></div>
-    <div class="field"><label>Qaysi joyda ishlaydi</label><select class="input" name="location"><option value="">Hammasi</option>${Object.entries(LOCS).map(([k, n]) => `<option value="${k}" ${u?.location === k ? "selected" : ""}>Faqat ${n}</option>`).join("")}</select>
+    <div class="field"><label>Qaysi joyda ishlaydi</label><select class="input" name="location"><option value="">Hammasi</option>${Object.entries(LOCS).filter(([k]) => !state.onlyLoc || k === state.onlyLoc).map(([k, n]) => `<option value="${k}" ${u?.location === k ? "selected" : ""}>Faqat ${n}</option>`).join("")}</select>
       <span class="faint" style="font-size:.82rem">Administrator — doim hammasi</span></div>
     <div class="field" style="grid-column:1/-1"><label>Telegram ID (WebApp orqali kirish uchun)</label><input class="input" name="telegram_id" inputmode="numeric" value="${u?.telegram_id || ""}">
       <span class="faint" style="font-size:.82rem">Foydalanuvchi botga /start yozsa, bot uning ID raqamini ko'rsatadi.</span></div></div>
@@ -179,9 +179,9 @@ async function telegram(box) {
     <form class="card pad stack"><h2>${icon("phone")} Bot parollari</h2>
       <p class="muted" style="margin:0">Xodim botga <code>/start</code> yozadi va o'z rolining parolini kiritadi — bot uni taniydi
         va kim nima qilgani yoziladi. Parolli xabar chatdan o'chiriladi.</p>
-      ${slot("bot_pw_admin", "Egasi", "Hammasini ko'radi: ikkala joy, sotuvlar, harakatlar, foyda")}
-      ${slot("bot_pw_sklad", "Sklad xodimi", "Faqat sklad: sotish, kirim, do'konga ko'chirish")}
-      ${slot("bot_pw_shop", "Do'kon sotuvchisi", "Faqat do'kon: sotish, qoldiq")}
+      ${slot("bot_pw_admin", "Egasi", state.onlyLoc ? "Hammasini ko'radi: sotuvlar, harakatlar, foyda, qarzlar" : "Hammasini ko'radi: ikkala joy, sotuvlar, harakatlar, foyda")}
+      ${slot("bot_pw_sklad", "Sklad xodimi", state.onlyLoc ? "Sotish, kirim, do'konga berish, qoldiq" : "Faqat sklad: sotish, kirim, do'konga ko'chirish")}
+      ${state.onlyLoc ? "" : slot("bot_pw_shop", "Do'kon sotuvchisi", "Faqat do'kon: sotish, qoldiq")}
       <div><button class="btn primary">Saqlash</button></div>
       <p class="faint" style="margin:0;font-size:.85rem">Botga kirgan xodimlar «Foydalanuvchilar»da ko'rinadi (login tg…). Kimnidir chiqarib yuborish uchun — o'sha yerda «Faol» belgisini oling.</p></form>
     <form class="card pad stack" id="debt"><h2>${icon("wallet")} Qarzga sotish</h2>

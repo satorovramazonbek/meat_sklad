@@ -9,6 +9,7 @@ from ..db import get_db
 from ..models import LOCATIONS, Product, StockMove, User, new_uid
 from ..services import settings as st
 from ..security import current_user, loc_guard, staff_only, user_loc
+from ..config import ONLY_LOC
 from .common import add_stock, loc_check, period, product_out, stock_of, to_qty
 
 router = APIRouter(prefix="/api/stock", tags=["stock"])
@@ -130,7 +131,10 @@ def adjust(data: Adjust, db: Session = Depends(get_db), user: User = Depends(sta
 def transfer(data: TransferIn, db: Session = Depends(get_db), user: User = Depends(staff_only)):
     """Ko'chirish: odatda skladdan do'konga. Ikki harakat bitta `ref` bilan bog'lanadi."""
     p = _product(db, data.product_id)
-    src, dst = loc_check(data.from_loc), loc_check(data.to_loc)
+    src = loc_check(data.from_loc)
+    dst = data.to_loc if ONLY_LOC else loc_check(data.to_loc)   # alohida bazada do'kon — faqat "qayerga" yozuvi
+    if dst not in LOCATIONS:
+        raise HTTPException(400, "Joylashuv noto'g'ri (shop yoki sklad)")
     if src == dst:
         raise HTTPException(400, "Qayerdan va qayerga bir xil bo'lmasin")
     loc_guard(user, src)
@@ -140,10 +144,19 @@ def transfer(data: TransferIn, db: Session = Depends(get_db), user: User = Depen
     if q > stock_of(p, src) and not st.get_all(db).get("allow_negative_stock"):
         raise HTTPException(400, f"{LOCATIONS[src]}da yetarli emas: qoldiq {float(stock_of(p, src)):g}")
     ref = new_uid()
+    who = data.receiver.strip()[:120]
+    if ONLY_LOC:
+        # Do'konning bazasi alohida: skladdan ayiriladi, tarixda "Do'konga ... berildi" qoladi, do'kon qoldig'iga tegilmaydi
+        u = "kg" if p.unit == "kg" else "dona"
+        note = f"{LOCATIONS[dst]}ga {float(q):g} {u} berildi" + (f" · {data.note.strip()}" if data.note.strip() else "")
+        add_stock(p, src, -q)
+        db.add(StockMove(product_id=p.id, kind="transfer", qty=-q, cost_price=p.cost_price, note=note,
+                         user_id=user.id, location=src, ref=ref, supplier=who))
+        db.commit()
+        return product_out(p)
     note = data.note.strip() or f"{LOCATIONS[src]} → {LOCATIONS[dst]}"
     add_stock(p, src, -q)
     add_stock(p, dst, q)
-    who = data.receiver.strip()[:120]
     db.add(StockMove(product_id=p.id, kind="transfer", qty=-q, cost_price=p.cost_price, note=note,
                      user_id=user.id, location=src, ref=ref, supplier=who))
     db.add(StockMove(product_id=p.id, kind="transfer", qty=q, cost_price=p.cost_price, note=note,
@@ -214,7 +227,7 @@ def moves(product_id: int | None = None, kind: str = "", location: str = "", dat
     rows = db.scalars(stmt.order_by(StockMove.created_at.desc(), StockMove.id.desc()).limit(min(limit, 5000)))
     return [{"id": m.id, "created_at": m.created_at.isoformat(timespec="seconds"),
              "product_id": m.product_id, "product": m.product.name, "unit": m.product.unit,
-             "kind": m.kind, "kind_text": KINDS.get(m.kind, m.kind), "qty": float(m.qty),
+             "kind": m.kind, "kind_text": ("Do'konga berildi" if ONLY_LOC and m.kind == "transfer" else KINDS.get(m.kind, m.kind)), "qty": float(m.qty),
              "location": m.location or "shop", "location_text": LOCATIONS.get(m.location or "shop"),
              "cost_price": m.cost_price, "sum": int(abs(m.qty) * m.cost_price),
              "supplier": m.supplier, "receiver": m.supplier if m.kind == "transfer" else "", "note": m.note, "sale_id": m.sale_id, "sale_no": m.sale.no if m.sale else None,

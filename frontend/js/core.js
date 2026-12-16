@@ -10,6 +10,10 @@ export function setLoc(l) { state.loc = l; localStorage.setItem("loc", l); }
 // Do'kon kompyuteri (exe, local rejim): faqat do'kon — sklad WebApp/botdan boshqariladi.
 // Sozlamalar → Ko'rinish da qayta yoqish mumkin (shu kompyuter uchun).
 export const shopOnly = () => state.mode === "local" && localStorage.getItem("showSklad") !== "1";
+// Bitta joy bilan ishlash: do'kon exe'si -> "shop"; sklad serveri (ONLY_LOC=sklad, do'kon bazasi alohida) -> "sklad"; aks holda "".
+export const oneLoc = () => state.onlyLoc || (shopOnly() ? "shop" : "");
+// Sklad serveri: skladdan do'konga mol "beriladi" — faqat sklad qoldig'idan ayiriladi (do'kon bazasi alohida).
+export const giveMode = () => state.onlyLoc === "sklad";
 export function setShowSklad(on) { localStorage.setItem("showSklad", on ? "1" : "0"); }
 
 export const isTelegram = !!(window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData);
@@ -120,6 +124,7 @@ const P = {
   cart: '<circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2.5 3h3l2.6 12.2a1.5 1.5 0 0 0 1.5 1.2h8.6a1.5 1.5 0 0 0 1.5-1.1L22 8H6.2"/>',
   box: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>',
   in: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/>',
+  out: '<path d="M3 7h11v10H3z"/><path d="M14 10h4l3 3v4h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',
   tag: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
   receipt: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7"/><path d="M18 14a6 6 0 0 1 3.5 6"/>',

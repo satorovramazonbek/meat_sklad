@@ -36,6 +36,9 @@ BOT_ROLES = {"bot_pw_admin": ("admin", ""), "bot_pw_sklad": ("manager", "sklad")
 B_STOCK, B_SELL, B_IN, B_MOVE, B_TODAY = "📦 Qoldiq", "🛒 Sotish", "📥 Kirim", "🔁 Ko'chirish", "📊 Bugun"
 B_SALES, B_MOVES, B_EXIT = "🧾 Sotuvlar", "🚚 Harakatlar", "🚪 Chiqish"
 B_LOC = "🏬 Joy: "
+B_GIVE = "🚚 Do'konga berish"
+# ONLY_LOC=sklad: server faqat sklad uchun (do'kon bazasi alohida). Joy almashtirish yo'q, "Ko'chirish" o'rniga "Do'konga berish".
+ONLY = os.environ.get("ONLY_LOC", "").strip().lower() if os.environ.get("ONLY_LOC", "").strip().lower() in LOCS else ""
 
 try:  # macOS python.org Python'da tizim sertifikatlari bo'lmasligi mumkin — certifi to'plami
     import certifi
@@ -113,7 +116,8 @@ def login(tg_id: int, frm: dict, password: str):
         conf = st_.get_all(db)
         if not any(conf.get(k) for k in BOT_ROLES):
             return None, "Administrator hali bot parollarini o'rnatmagan (dasturda: Sozlamalar → Telegram bot)."
-        role = next((BOT_ROLES[k] for k in BOT_ROLES if conf.get(k) and verify_password(password, conf[k])), None)
+        role = next((BOT_ROLES[k] for k in BOT_ROLES if conf.get(k) and (not ONLY or BOT_ROLES[k][1] in ("", ONLY))
+                     and verify_password(password, conf[k])), None)
         if not role:
             return None, None
         name = " ".join(x for x in (frm.get("first_name"), frm.get("last_name")) if x) or frm.get("username") or f"tg{tg_id}"
@@ -166,8 +170,10 @@ def api(user, path: str, body=None):
 
 # ---------------- yordamchi ----------------
 def st(chat: int, user=None) -> dict:
-    s = chats.setdefault(chat, {"loc": "sklad", "cart": [], "cust": None, "wait": None})
-    if user is not None and user.location:
+    s = chats.setdefault(chat, {"loc": ONLY or "sklad", "cart": [], "cust": None, "wait": None})
+    if ONLY:
+        s["loc"] = ONLY
+    elif user is not None and user.location:
         s["loc"] = user.location          # joyga bog'langan xodim — faqat o'z joyi
     return s
 
@@ -183,10 +189,10 @@ def can_stock(user) -> bool:
 def menu(s, user) -> dict:
     rows = [[{"text": B_SELL}, {"text": B_STOCK}]]
     if can_stock(user):
-        rows.append([{"text": B_IN}, {"text": B_MOVE}])
+        rows.append([{"text": B_IN}, {"text": B_GIVE if ONLY == "sklad" else B_MOVE}])
     rows.append([{"text": B_TODAY}, {"text": B_SALES}])
     last = [{"text": B_MOVES}] if can_stock(user) else []
-    if not user.location:
+    if not user.location and not ONLY:
         last.append({"text": B_LOC + LOCS[s["loc"]]})
     last.append({"text": B_EXIT})
     rows.append(last)
@@ -297,7 +303,7 @@ def ask_customer(chat, s, user, debt=False):
 # ---------------- amallar ----------------
 def do_stock(chat, s, user):
     prods = api(user, "/api/products")
-    both = not user.location
+    both = not user.location and not ONLY
     lines = ["<b>Qoldiq</b> " + ("(sklad / do'kon)" if both else f"— {LOCS[s['loc']]}")]
     for p in prods:
         w, sh = float(p["wh_stock"]), float(p["stock"])
@@ -319,9 +325,11 @@ def _summary(t, user) -> str:
 
 
 def do_today(chat, s, user):
-    if user.location:
-        d = api(user, "/api/reports/dashboard?days=1")
-        return send(chat, f"📊 <b>Bugun — {LOCS[user.location]}</b>\n" + _summary(d["today"], user))
+    if user.location or ONLY:
+        loc = user.location or ONLY
+        d = api(user, f"/api/reports/dashboard?days=1&location={loc}")
+        return send(chat, f"📊 <b>Bugun — {LOCS[loc]}</b>\n" + _summary(d["today"], user)
+                    + ("" if user.location else f"\n\nXaridorlar umumiy qarzi: <b>{money(d['total_debt'])}</b>"))
     parts = []
     for loc in ("sklad", "shop", ""):
         d = api(user, f"/api/reports/dashboard?days=1&location={loc}")
@@ -397,6 +405,10 @@ def do_transfer(chat, s, user, w, receiver):
     except ApiError as e:
         return send(chat, f"❌ {h(e)}")
     s["wait"] = None
+    if ONLY:
+        return send(chat, f"✅ {h(p['name'])}: {qty(q, p['unit'])} do'konga berildi"
+                          + (f"\nOlib ketdi: <b>{h(receiver)}</b>" if receiver else "")
+                          + f"\nSkladda qoldi: {qty(stock_of(r, s['loc']), p['unit'])}")
     send(chat, f"✅ {h(p['name'])}: {qty(q, p['unit'])} {LOCS[s['loc']]} → {LOCS[other]}"
                + (f"\nOlib ketdi: <b>{h(receiver)}</b>" if receiver else "")
                + f"\nSklad: {qty(r['wh_stock'], p['unit'])} · Do'kon: {qty(r['stock'], p['unit'])}")
@@ -414,7 +426,7 @@ def on_text(chat: int, user, text: str):
         chats.pop(chat, None)
         return send(chat, "Chiqdingiz. Qayta kirish uchun /start", kb={"remove_keyboard": True})
     if text.startswith(B_LOC):
-        if user.location:
+        if user.location or ONLY:
             return send(chat, f"Siz faqat {LOCS[user.location]} bilan ishlaysiz", kb=menu(s, user))
         s["loc"] = "shop" if s["loc"] == "sklad" else "sklad"
         s["cart"], s["cust"], s["wait"] = [], None, None
@@ -429,8 +441,10 @@ def on_text(chat: int, user, text: str):
         return ask_product(chat, s, "sell", f"🛒 Sotish — {LOCS[s['loc']]}")
     if text == B_IN:
         return ask_product(chat, s, "in", f"📥 Kirim — {LOCS[s['loc']]}")
-    if text == B_MOVE:
+    if text in (B_MOVE, B_GIVE):
         other = "shop" if s["loc"] == "sklad" else "sklad"
+        if ONLY:
+            return ask_product(chat, s, "move", f"🚚 Do'konga berish (skladdan ayiriladi)")
         return ask_product(chat, s, "move", f"🔁 Ko'chirish: {LOCS[s['loc']]} → {LOCS[other]}")
 
     w = s.get("wait")

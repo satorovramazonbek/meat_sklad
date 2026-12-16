@@ -1,18 +1,18 @@
-import { $, $$, api, shopOnly, daysAgo, dt, esc, fail, icon, locName, money, qty, state, stk, today } from "../core.js";
+import { $, $$, api, giveMode, oneLoc, shopOnly, daysAgo, dt, esc, fail, icon, locName, money, qty, state, stk, today } from "../core.js";
 import { produceDialog, stockDialog, transferDialog } from "./products.js";
 
 let root;
 export default {
   async render(el, { actions }) {
     root = el;
-    actions.innerHTML = `${shopOnly() ? "" : `<button class="btn" id="tr">${icon("refresh")} Ko'chirish</button>`}<button class="btn" id="mk">${icon("meat")} Tayyorlash</button><button class="btn primary" id="in">${icon("in")} Kirim: ${locName(state.loc)}</button>`;
+    actions.innerHTML = `${shopOnly() ? "" : giveMode() ? `<button class="btn" id="tr">${icon("out")} Do'konga berish</button>` : `<button class="btn" id="tr">${icon("refresh")} Ko'chirish</button>`}<button class="btn" id="mk">${icon("meat")} Tayyorlash</button><button class="btn primary" id="in">${icon("in")} Kirim: ${locName(state.loc)}</button>`;
     $("#mk", actions).onclick = () => produceDialog(null, () => { $("#k", root).value = "produce"; load(); });
     $("#in", actions).onclick = () => pick("in");
     if ($("#tr", actions)) $("#tr", actions).onclick = () => pick("transfer");
     el.innerHTML = `<div class="card"><div class="card-h" style="flex-wrap:wrap">
       <input class="input" type="date" id="d1" style="width:auto" value="${daysAgo(29)}"><span class="muted">—</span><input class="input" type="date" id="d2" style="width:auto" value="${today()}">
       <select class="input" id="k" style="width:auto"><option value="">Barcha harakatlar</option><option value="in" selected>Kirim</option><option value="writeoff">Hisobdan chiqarish</option>
-        <option value="adjust">Inventarizatsiya</option><option value="transfer">Ko'chirish</option><option value="produce">Tayyorlash (katlet va h.k.)</option><option value="sale">Sotuv</option><option value="void">Bekor qilingan sotuv</option></select>
+        <option value="adjust">Inventarizatsiya</option><option value="transfer">${giveMode() ? "Do'konga berilgan" : "Ko'chirish"}</option><option value="produce">Tayyorlash (katlet va h.k.)</option><option value="sale">Sotuv</option><option value="void">Bekor qilingan sotuv</option></select>
       <span class="sp"></span><button class="btn" id="wo">${icon("minus")} Hisobdan chiqarish</button></div>
       <div id="sum" style="padding:12px 18px" class="muted"></div><div class="table-wrap" id="list"></div></div>`;
     ["#d1", "#d2", "#k"].forEach((s) => ($(s, el).onchange = load));
@@ -39,15 +39,16 @@ async function pick(kind) {
   const products = await api("/api/products");
   const body = h(`<div class="stack"><div class="input-wrap">${icon("search")}<input class="input" id="s" placeholder="Tovarni qidiring"></div><div id="l" style="max-height:55vh;overflow:auto"></div></div>`);
   const m = modal({ title: { in: `Kirim (${locName(state.loc)}): tovarni tanlang`, writeoff: `Hisobdan chiqarish (${locName(state.loc)}): tovarni tanlang`,
-    transfer: "Ko'chirish: tovarni tanlang" }[kind], body });
+    transfer: giveMode() ? "Do'konga berish: tovarni tanlang" : "Ko'chirish: tovarni tanlang" }[kind], body });
   const draw = () => {
     const s = $("#s", body).value.toLowerCase();
     $("#l", body).innerHTML = `<table class="t"><tbody>${products.filter((p) => !s || p.name.toLowerCase().includes(s) || String(p.plu) === s)
-      .map((p) => `<tr class="click" data-id="${p.id}"><td><b>${esc(p.name)}</b></td>${shopOnly() ? "" : `<td class="num faint">sklad ${qty(stk(p, "sklad"), p.unit)}</td>`}<td class="num">do'kon ${qty(stk(p, "shop"), p.unit)}</td></tr>`).join("")}</tbody></table>`;
+      .map((p) => `<tr class="click" data-id="${p.id}"><td><b>${esc(p.name)}</b></td>${oneLoc() ? `<td class="num">${qty(stk(p, oneLoc()), p.unit)}</td>` : `<td class="num faint">sklad ${qty(stk(p, "sklad"), p.unit)}</td><td class="num">do'kon ${qty(stk(p, "shop"), p.unit)}</td>`}</tr>`).join("")}</tbody></table>`;
     $$("tr[data-id]", body).forEach((tr) => (tr.onclick = () => {
       m.close();
       const p = products.find((x) => x.id === Number(tr.dataset.id));
-      kind === "transfer" ? transferDialog(p, load) : stockDialog(p, kind, load);
+      const show = () => { const k = root && $("#k", root); if (k && k.value && k.value !== kind) k.value = kind; load(); };   // yozuv darrov ko'rinsin
+      kind === "transfer" ? transferDialog(p, show) : stockDialog(p, kind, show);
     }));
   };
   $("#s", body).oninput = draw;

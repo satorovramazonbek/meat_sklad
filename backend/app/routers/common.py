@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..config import ONLY_LOC
 from ..models import LOCATIONS, Customer, DebtPayment, Product, Sale, User
 
 
@@ -28,23 +29,8 @@ def period(date_from: str | None, date_to: str | None, default_days: int = 0):
 def loc_check(loc: str) -> str:
     if loc not in LOCATIONS:
         raise HTTPException(400, "Joylashuv noto'g'ri (shop yoki sklad)")
-    return loc
-
-
-def stock_of(p: Product, loc: str) -> Decimal:
-    return Decimal(p.wh_stock or 0) if loc == "sklad" else Decimal(p.stock or 0)
-
-
-def add_stock(p: Product, loc: str, q: Decimal):
-    if loc == "sklad":
-        p.wh_stock = Decimal(p.wh_stock or 0) + q
-    else:
-        p.stock = Decimal(p.stock or 0) + q
-
-
-def loc_check(loc: str) -> str:
-    if loc not in LOCATIONS:
-        raise HTTPException(400, "Joylashuv noto'g'ri (shop yoki sklad)")
+    if ONLY_LOC and loc != ONLY_LOC:
+        raise HTTPException(400, f"Bu serverda faqat {LOCATIONS[ONLY_LOC]} bilan ishlanadi")
     return loc
 
 
