@@ -30,7 +30,9 @@ def free_port():
 def start(mode, data_dir):
     port = free_port()
     env = {**os.environ, "APP_MODE": mode, "DATA_DIR": str(data_dir), "DATABASE_URL": f"sqlite:///{data_dir}/meat.db",
-           "SYNC_KEY": KEY if mode == "server" else "", "SECRET_KEY": os.urandom(24).hex()}
+           "SYNC_KEY": KEY if mode == "server" else "", "SECRET_KEY": os.urandom(24).hex(),
+           # server o'zini boshqa nom bilan tanitadi — kompyuter shu "yangi domen"ga o'zi o'tishi kerak
+           "WEBAPP_URL": f"http://localhost:{port}" if mode == "server" else ""}
     p = subprocess.Popen([PY, "-m", "uvicorn", "app.main:app", "--port", str(port), "--log-level", "warning"],
                          cwd=ROOT / "backend", env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     base = f"http://127.0.0.1:{port}"
@@ -114,6 +116,9 @@ def main():
 
         r = pc("/api/sync/now", {})
         check(f"1-sinxron xatosiz (yuborildi {r['last_stats'].get('sent')})", not r["last_error"])
+        new_url = SRV.replace("127.0.0.1", "localhost")
+        check("server aytgan yangi manzilga o'zi o'tdi", pc("/api/sync/config/unlock", {"current_key": KEY})["url"] == new_url
+              and "yangilandi" in r.get("url_note", ""))
         srv.login()  # parol kompyuterdagi bilan bir xil
         a, b = state(pc), state(srv)
         check("tovarlar, qoldiq (do'kon+sklad), narxlar bir xil", a["products"] == b["products"])

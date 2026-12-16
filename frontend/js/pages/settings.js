@@ -310,6 +310,7 @@ export async function openService() {
         <dt>Keyingisi</dt><dd>${c.next ? dt(c.next) : c.interval_minutes ? "—" : "qo'lda"}</dd>
         <dt>Yuborildi / olindi</dt><dd>${s.sent ?? "—"} / ${s.received ?? "—"} yozuv</dd>
         ${(s.conflicts || []).length ? `<dt>To'qnashuvlar</dt><dd style="text-align:left">${s.conflicts.map(esc).join("<br>")}</dd>` : ""}
+        ${c.url_note ? `<dt>Manzil</dt><dd style="text-align:left">${esc(c.url_note)}</dd>` : ""}
         ${c.last_error ? `<dt style="color:var(--bad)">Xato</dt><dd style="color:var(--bad);text-align:left">${esc(c.last_error)}</dd>` : ""}`;
     };
     drawSt(c);

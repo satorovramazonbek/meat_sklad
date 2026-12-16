@@ -13,7 +13,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from ..config import APP_MODE, SYNC_KEY
+from ..config import APP_MODE, SYNC_KEY, WEBAPP_URL
 from ..db import get_db
 from ..security import admin_only
 from ..services import replica, sync
@@ -114,7 +114,10 @@ async def push(request: Request, db: Session = Depends(get_db)):
 @router.get("/pull")
 def pull(request: Request, since: int = 0, db: Session = Depends(get_db)):
     _server(request)
-    data = json.dumps(replica.export(db, since), ensure_ascii=False).encode()
+    out = replica.export(db, since)
+    if WEBAPP_URL:  # serverning joriy ochiq manzili — domen almashsa kompyuter o'zi yangisiga o'tadi
+        out["server_url"] = WEBAPP_URL
+    data = json.dumps(out, ensure_ascii=False).encode()
     replica.mark_seen(db)
     if "gzip" in request.headers.get("Accept-Encoding", "") and len(data) > 1024:
         return Response(gzip.compress(data), media_type="application/json", headers={"Content-Encoding": "gzip"})

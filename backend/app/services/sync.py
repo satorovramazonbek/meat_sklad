@@ -69,7 +69,8 @@ def public(c: dict | None = None) -> dict:
             if base else datetime.now().isoformat(timespec="seconds")
     return {"url": c["url"], "default_url": DEFAULT_URL, "has_key": bool(c["key"]), "interval_minutes": c["interval_minutes"],
             "intervals": INTERVALS, "last_ok": c["last_ok"], "last_attempt": c["last_attempt"],
-            "last_error": c["last_error"], "last_stats": c.get("last_stats") or {}, "next": nxt}
+            "last_error": c["last_error"], "last_stats": c.get("last_stats") or {}, "next": nxt,
+            "url_note": c.get("url_note", "")}
 
 
 def _request(c: dict, method: str, path: str, body: dict | None = None) -> dict:
@@ -132,12 +133,29 @@ def sync_now() -> dict:
                 finally:
                     db.close()
             c["last_pull_rev"] = int(got.get("rev") or c["last_pull_rev"])
+            _adopt_url(c, got.get("server_url"))
             c["last_ok"], c["last_error"] = c["last_attempt"], ""
             c["last_stats"] = {"sent": sent, "received": received, "conflicts": stats.get("conflicts", [])[:20]}
         except Exception as e:
             c["last_error"] = str(e)
         _save(c)
         return public(c)
+
+
+def _adopt_url(c: dict, new: str | None):
+    """Server o'z manzilini aytdi (WEBAPP_URL). Boshqacha bo'lsa — yangi manzil o'sha serverga
+    (shu kalit bilan) javob berishini tekshirib, unga o'tamiz. Ma'lumot holati (rev) o'zgarmaydi: server o'sha."""
+    new = (new or "").strip().rstrip("/")
+    if not new or new == c["url"]:
+        return
+    if not (new.startswith("https://") or (new.startswith("http://") and c["url"].startswith("http://"))):
+        return  # https'dan http'ga tushmaymiz
+    try:
+        _request({**c, "url": new}, "GET", "/api/sync/pull?since=999999999999")
+    except Exception:
+        return  # yangi manzil hali ishlamayapti — eskisida qolamiz, keyingi sinxronda yana urinamiz
+    c["url_note"] = f"Server manzili yangilandi: {c['url']} → {new} ({datetime.now():%d.%m.%Y %H:%M})"
+    c["url"] = new
 
 
 def _due(c: dict) -> bool:
