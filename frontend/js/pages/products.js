@@ -1,5 +1,5 @@
 import { withNumpad } from "../touch.js";
-import { $, $$, api, canEdit, canStock, isKeeper, giveMode, oneLoc, shopOnly, LOCS, locName, state, stk, confirmBox, promptBox, dt, esc, fail, formData, h, icon, isAdmin, modal, money, moneyInput, parseNum, qty, som, toast, unitName } from "../core.js";
+import { $, $$, api, canEdit, canIntake, canStock, isKeeper, giveMode, oneLoc, shopOnly, LOCS, locName, state, stk, confirmBox, promptBox, dt, esc, fail, formData, h, icon, isAdmin, modal, money, moneyInput, parseNum, qty, som, toast, unitName } from "../core.js";
 import { labelDialog } from "./labels.js";
 
 let root, cats = [], catId = 0, archived = false;
@@ -7,11 +7,11 @@ let root, cats = [], catId = 0, archived = false;
 export default {
   async render(el, { actions }) {
     root = el;
-    if (canEdit()) {
-      actions.innerHTML = `<button class="btn" id="cat">${icon("tag")} <span class="hide-m">Kategoriyalar</span></button>
+    if (canIntake()) {   // yangi tovar: egasi, mudir, omborchi; kategoriyalar — faqat egasi
+      actions.innerHTML = `${canEdit() ? `<button class="btn" id="cat">${icon("tag")} <span class="hide-m">Kategoriyalar</span></button>` : ""}
         <button class="btn primary" id="add">${icon("plus")} <span class="hide-m">Yangi tovar</span></button>`;
       $("#add", actions).onclick = () => editProduct(null);
-      $("#cat", actions).onclick = manageCategories;
+      if ($("#cat", actions)) $("#cat", actions).onclick = manageCategories;
     }
     el.innerHTML = `<div class="card"><div class="card-h" style="flex-wrap:wrap">
         <div class="input-wrap" style="flex:1;min-width:220px;max-width:380px">${icon("search")}<input class="input" id="q" placeholder="Nom, PLU yoki shtrix-kod"></div>
@@ -27,7 +27,7 @@ export default {
   },
   onScan(code) {
     api("/api/products/scan/" + encodeURIComponent(code)).then((r) => openProduct(r.product.id))
-      .catch(() => canEdit() ? confirmBox(`«${code}» kodli tovar yo'q. Shu kod bilan yangi tovar yaratilsinmi?`, { ok: "Yaratish" })
+      .catch(() => canIntake() ? confirmBox(`«${code}» kodli tovar yo'q. Shu kod bilan yangi tovar yaratilsinmi?`, { ok: "Yaratish" })
         .then((y) => y && editProduct(null, code)) : fail(new Error("Tovar topilmadi")));
   },
 };
@@ -139,7 +139,10 @@ async function editProduct(p, barcode = "") {
       <div class="field"><label>Sotish narxi (1 <span class="un">kg</span>)</label><input class="input" name="price" data-money value="${money(p?.price || 0)}"></div>
       <div class="field"><label>Tannarx (1 <span class="un">kg</span>)</label><input class="input" name="cost_price" data-money value="${money(p?.cost_price || 0)}"></div>
       <div class="field"><label>Minimal qoldiq (ogohlantirish)</label><input class="input" name="min_stock" inputmode="decimal" value="${p?.min_stock ?? 10}"></div>
-      ${p ? "" : `<div class="field"><label>Boshlang'ich qoldiq</label><input class="input" name="initial_stock" inputmode="decimal" value="0"></div>`}
+      ${p ? "" : `<div class="field"><label>Hozir kelgan miqdor (<span class="un">kg</span>)</label><input class="input" name="initial_stock" inputmode="decimal" value="0"></div>
+      <div class="field"><label>Qayerga keldi</label>${oneLoc() || state.user.location
+        ? `<div class="input" style="background:none"><span class="badge loc-${oneLoc() || state.user.location}">${locName(oneLoc() || state.user.location)}</span></div>`
+        : `<div class="seg" id="nloc">${["shop", "sklad"].map((l) => `<button type="button" data-l="${l}" class="${state.loc === l ? "on" : ""}">${locName(l)}</button>`).join("")}</div>`}</div>`}
       <div class="field"><label>PLU (tarozi/yorliq kodi)</label><input class="input" name="plu" type="number" min="1" max="99999" value="${plu}"></div>
       <input type="hidden" name="barcode" value="${esc(p?.barcode || barcode)}">
     </div>
@@ -152,6 +155,8 @@ async function editProduct(p, barcode = "") {
   const setU = (u) => { unit = u; $$("#unit button", body).forEach((b) => b.classList.toggle("on", b.dataset.u === u)); $$(".un", body).forEach((s) => (s.textContent = unitName(u))); };
   $$("#unit button", body).forEach((b) => (b.onclick = () => setU(b.dataset.u)));
   setU(unit);
+  let nloc = oneLoc() || state.user.location || state.loc;
+  $$("#nloc button", body).forEach((b) => (b.onclick = () => { nloc = b.dataset.l; $$("#nloc button", body).forEach((x) => x.classList.toggle("on", x === b)); }));
   // Shu nomli tovar bor bo'lsa — yangisini yaratmasdan, mavjudiga kirim / tahrir
   const all = await api("/api/products?active=true").catch(() => []);
   const dupCheck = () => {
@@ -174,7 +179,7 @@ async function editProduct(p, barcode = "") {
     d.category_id = d.category_id ? Number(d.category_id) : null;
     d.min_stock = parseNum(d.min_stock);
     d.initial_stock = parseNum(d.initial_stock);
-    if (!p) d.is_active = true;
+    if (!p) { d.is_active = true; d.location = nloc; }
     try {
       await api(p ? `/api/products/${p.id}` : "/api/products", { method: p ? "PUT" : "POST", body: d });
       m.close(); toast("Saqlandi", "ok"); load();

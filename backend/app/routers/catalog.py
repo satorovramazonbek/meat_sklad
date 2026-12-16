@@ -5,11 +5,11 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Category, Product, SaleItem, StockMove, User
-from ..security import admin_only, current_user
+from ..security import admin_only, current_user, intake_only, loc_guard
 from ..services import settings as st
 from ..services.barcode import parse_weight_code
 from ..config import ONLY_LOC
-from .common import add_stock, product_out, to_qty
+from .common import add_stock, loc_check, product_out, to_qty
 
 router = APIRouter(prefix="/api", tags=["catalog"])
 
@@ -69,6 +69,7 @@ class ProductIn(BaseModel):
     barcode: str = ""
     is_active: bool = True
     initial_stock: float = 0
+    location: str = ""          # boshlang'ich qoldiq qayerga: shop | sklad (bo'sh — do'kon)
 
 
 @router.get("/products")
@@ -149,17 +150,21 @@ def _check_unique(db: Session, p: Product, data: ProductIn):
 
 
 @router.post("/products")
-def add_product(data: ProductIn, db: Session = Depends(get_db), user: User = Depends(admin_only)):
+def add_product(data: ProductIn, db: Session = Depends(get_db), user: User = Depends(intake_only)):
+    """Yangi tovar: egasi, mudir yoki omborchi (umuman yangi tovar kelganda). Tahrirlash/o'chirish — faqat egasi."""
+    loc = ONLY_LOC or loc_check(data.location or user.location or "shop")
+    loc_guard(user, loc)
     p = Product(stock=0)
     _check_unique(db, p, data)
     db.add(p)
     db.flush()
     if data.initial_stock:
         q = to_qty(data.initial_stock, p.unit)
-        loc = ONLY_LOC or "shop"   # sklad serverida boshlang'ich qoldiq skladga yoziladi
+        if q < 0:
+            raise HTTPException(400, "Qoldiq manfiy bo'lmaydi")
         add_stock(p, loc, q)
         db.add(StockMove(product_id=p.id, kind="in", qty=q, cost_price=p.cost_price,
-                         note="Boshlang'ich qoldiq", user_id=user.id, location=loc))
+                         note="Yangi tovar: birinchi kirim", user_id=user.id, location=loc))
     db.commit()
     return product_out(p)
 

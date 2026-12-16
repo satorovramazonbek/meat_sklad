@@ -48,6 +48,12 @@ def main():
         check("omborchi do'konga kirim qiladi", r["stock"] == 30)
         check("omborchi sota olmaydi", "403" in err(k, "/api/sales", {"items": [{"product_id": beef["id"], "qty": 1}], "paid_cash": 140000}))
         check("omborchi hisobdan chiqara olmaydi", "403" in err(k, "/api/stock/writeoff", {"product_id": beef["id"], "qty": 1}))
+        r = k("/api/products", {"name": "Qo'y jigari", "unit": "kg", "price": 90000, "cost_price": 70000, "initial_stock": 12, "location": "sklad"})
+        check("omborchi yangi tovar yaratadi, qoldig'i skladga", (r["wh_stock"], r["stock"]) == (12, 0))
+        liver = r
+        check("omborchi tovarni tahrirlay olmaydi", "403" in err(k, f"/api/products/{liver['id']}", {"name": "x", "price": 1}, "PUT"))
+        check("omborchi tovarni o'chira olmaydi", "403" in err(k, f"/api/products/{liver['id']}", method="DELETE"))
+        check("bir xil nomli tovar qayta yaratilmaydi", "409" in err(k, "/api/products", {"name": "qo'y jigari ", "unit": "kg"}))
         check("omborchi ko'chira olmaydi", "403" in err(k, "/api/stock/transfer", {"product_id": beef["id"], "qty": 1}))
 
         # --- xarajatlar ---
@@ -60,6 +66,7 @@ def main():
         sel.login("sotuvchi1", "sot-12345")
         check("sotuvchi xarajat kirita olmaydi", "403" in err(sel, "/api/expenses", {"kind": "other", "category": "x", "amount": 5}))
         check("sotuvchi xarajatlarni ko'rmaydi", "403" in err(sel, "/api/expenses"))
+        check("sotuvchi tovar yarata olmaydi", "403" in err(sel, "/api/products", {"name": "Yangi", "unit": "kg"}))
         r = k("/api/expenses")
         check("kassadan chiqqan = avans + boshqa (ushlab qolish kirmaydi)", r["cash_out"] == 800000)
         w = r["workers"][0]
@@ -104,6 +111,7 @@ def main():
         check("birinchi ishga tushishda eski sotuvlar yuborilmaydi", bot.feed_once() == 0 and not sent)
         pc("/api/sales", {"items": [{"product_id": beef["id"], "qty": 1.5}], "paid_cash": 100000, "paid_card": 110000, "location": "shop"})
         k("/api/expenses", {"kind": "advance", "worker": "Jasur", "amount": 300000, "location": "shop"})
+        k("/api/products", {"name": "Bedana", "unit": "dona", "price": 8000, "cost_price": 6000, "initial_stock": 40, "location": "shop"})
         pc("/api/sync/now", {})
         bot.feed_once()
         txt = "\n".join(t for _, t in sent)
@@ -112,6 +120,8 @@ def main():
               ("Mol go'shti", "1,5 kg", "140 000", "Jami: 210 000", "naqd 100 000", "karta 110 000", "Sotuvchi:")))
         check("xabarda qolgan qoldiq", "qoldi 26,5 kg" in txt)
         check("xarajat xabari", "Avans" in txt and "Jasur" in txt and "300 000" in txt and "Omborchi Ali" in txt)
+        check("yangi tovar xabari", "Yangi tovar qo'shildi: Bedana" in txt and "8 000" in txt and "Do'konga keldi: 40 dona" in txt
+              and "Qo'shdi: Omborchi Ali" in txt)
         n = len(sent)
         bot.feed_once()
         check("qayta yuborilmaydi", len(sent) == n)
