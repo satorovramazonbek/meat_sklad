@@ -13,3 +13,4 @@ dist/
 *.db-wal
 sync_preset*.json
 exe/
+hujjatlar/
