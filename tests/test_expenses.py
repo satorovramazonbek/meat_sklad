@@ -112,16 +112,24 @@ def main():
         pc("/api/sales", {"items": [{"product_id": beef["id"], "qty": 1.5}], "paid_cash": 100000, "paid_card": 110000, "location": "shop"})
         k("/api/expenses", {"kind": "advance", "worker": "Jasur", "amount": 300000, "location": "shop"})
         k("/api/products", {"name": "Bedana", "unit": "dona", "price": 8000, "cost_price": 6000, "initial_stock": 40, "location": "shop"})
+        kat = k("/api/products", {"name": "Katlet", "unit": "dona", "price": 15000, "semi": True})
+        check("yarim tayyor mahsulot oldindan yaratiladi (qoldiq 0)", kat["semi"] and kat["stock"] == 0 and kat["wh_stock"] == 0)
+        r = k("/api/stock/produce", {"output_id": kat["id"], "output_qty": 20, "location": "shop",
+                                     "inputs": [{"product_id": beef["id"], "qty": 1}]})
+        check("omborchi do'kon go'shtidan katlet tayyorlaydi", r["product"]["stock"] == 20 and r["unit_cost"] == 6000)
+        check("sotuvchi tayyorlay olmaydi", "403" in err(sel, "/api/stock/produce", {"output_id": kat["id"], "output_qty": 1, "location": "shop",
+                                                                               "inputs": [{"product_id": beef["id"], "qty": 0.1}]}))
         pc("/api/sync/now", {})
         bot.feed_once()
         txt = "\n".join(t for _, t in sent)
         check("sotuv xabari egasiga ketdi", sent and all(c == 777001 for c, _ in sent))
         check("xabarda tovar, miqdor, narx, jami, to'lov, sotuvchi", all(s in txt for s in
               ("Mol go'shti", "1,5 kg", "140 000", "Jami: 210 000", "naqd 100 000", "karta 110 000", "Sotuvchi:")))
-        check("xabarda qolgan qoldiq", "qoldi 26,5 kg" in txt)
+        check("xabarda qolgan qoldiq", "qoldi 25,5 kg" in txt)
         check("xarajat xabari", "Avans" in txt and "Jasur" in txt and "300 000" in txt and "Omborchi Ali" in txt)
         check("yangi tovar xabari", "Yangi tovar qo'shildi: Bedana" in txt and "8 000" in txt and "Do'konga keldi: 40 dona" in txt
               and "Qo'shdi: Omborchi Ali" in txt)
+        check("tayyorlash xabari", "Tayyorlandi: Katlet +20 dona" in txt and "Mol go'shti — 1 kg olindi" in txt)
         n = len(sent)
         bot.feed_once()
         check("qayta yuborilmaydi", len(sent) == n)

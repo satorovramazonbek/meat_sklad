@@ -10,7 +10,8 @@ export function setLoc(l) { state.loc = l; localStorage.setItem("loc", l); }
 // Do'kon kompyuteri (exe, local rejim): faqat do'kon — sklad WebApp/botdan boshqariladi.
 // Sozlamalar → Ko'rinish da qayta yoqish mumkin (shu kompyuter uchun).
 // Omborchi uchun har doim ikkala joy: tovar do'konga ham, skladga ham keladi.
-export const shopOnly = () => state.mode === "local" && !(state.user && state.user.role === "keeper") && localStorage.getItem("showSklad") !== "1";
+// Egasi va omborchi exe'da ham ikkala joyni ko'radi (tovar skladga ham keladi); sotuvchi/mudir — faqat do'kon.
+export const shopOnly = () => state.mode === "local" && !(state.user && ["keeper", "admin"].includes(state.user.role)) && localStorage.getItem("showSklad") !== "1";
 // Bitta joy bilan ishlash: do'kon exe'si -> "shop"; sklad serveri (ONLY_LOC=sklad, do'kon bazasi alohida) -> "sklad"; aks holda "".
 export const oneLoc = () => state.onlyLoc || (shopOnly() ? "shop" : "");
 // Sklad serveri: skladdan do'konga mol "beriladi" — faqat sklad qoldig'idan ayiriladi (do'kon bazasi alohida).

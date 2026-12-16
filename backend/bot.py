@@ -771,9 +771,24 @@ def product_msg(p, db) -> str:
     return t + "\n<i>Narxi to'g'rimi — tekshirib qo'ying.</i>"
 
 
+def produce_msg(mv, db) -> str:
+    """Tayyorlash: tayyor mahsulot (+) va shu ref bilan olingan xom ashyo (−)."""
+    from sqlalchemy import select
+    from app.models import StockMove
+    p = mv.product
+    ins = [x for x in db.scalars(select(StockMove).where(StockMove.ref == mv.ref, StockMove.qty < 0)) if x.ref]
+    loc = mv.location or "shop"
+    t = [f"🍖 <b>Tayyorlandi: {h(p.name)} +{qty(mv.qty, p.unit)}</b> · {LOCS.get(loc, loc)} · {mv.created_at:%d.%m %H:%M}"]
+    t += [f"• {h(x.product.name)} — {qty(-x.qty, x.product.unit)} olindi" for x in ins]
+    t.append(f"1 {'kg' if p.unit == 'kg' else 'dona'} tannarxi: {money(mv.cost_price)} · sotish narxi {money(p.price)}")
+    if mv.user:
+        t.append(f"👤 {_who(mv.user)}")
+    return "\n".join(t)
+
+
 def feed_once() -> int:
     from sqlalchemy import func, select
-    from app.models import Expense, Product, Sale
+    from app.models import Expense, Product, Sale, StockMove
     st_ = _state()
     sent = 0
     with _db() as db:
@@ -781,9 +796,13 @@ def feed_once() -> int:
         top_e = db.scalar(select(func.max(Expense.id))) or 0
         top_r = db.scalar(select(func.max(Sale.rev))) or 0
         top_p = db.scalar(select(func.max(Product.id))) or 0
+        top_m = db.scalar(select(func.max(StockMove.id))) or 0
         if "feed_sale" not in st_:   # birinchi ishga tushish: eski sotuvlarni yubormaymiz
-            _update_state(feed_sale=top_s, feed_exp=top_e, feed_rev=top_r, feed_prod=top_p)
+            _update_state(feed_sale=top_s, feed_exp=top_e, feed_rev=top_r, feed_prod=top_p, feed_mv=top_m)
             return 0
+        if "feed_mv" not in st_:     # 1.3.10 dan yangilanganda
+            st_["feed_mv"] = top_m
+            _update_state(feed_mv=top_m)
         if "feed_prod" not in st_:   # 1.3.8 dan yangilanganda
             st_["feed_prod"] = top_p
             _update_state(feed_prod=top_p)
@@ -794,6 +813,9 @@ def feed_once() -> int:
         exps = list(db.scalars(select(Expense).where(Expense.id > st_.get("feed_exp", 0)).order_by(Expense.id).limit(200)))
         prods = list(db.scalars(select(Product).where(Product.id > st_["feed_prod"]).order_by(Product.id).limit(50)))
         msgs = [product_msg(p, db) for p in prods]
+        made = list(db.scalars(select(StockMove).where(StockMove.id > st_["feed_mv"], StockMove.id <= top_m,
+                                                       StockMove.kind == "produce", StockMove.qty > 0).order_by(StockMove.id).limit(50)))
+        msgs += [produce_msg(x, db) for x in made]
         if len(new) > FEED_BATCH:
             done = [x for x in new if x.status == "done"]
             by_loc = {}
@@ -817,7 +839,8 @@ def feed_once() -> int:
             for c in chats_:
                 send(c, m)
                 sent += 1
-        _update_state(feed_prod=prods[-1].id if prods else st_["feed_prod"],
+        _update_state(feed_mv=max(top_m, st_["feed_mv"]),
+                      feed_prod=prods[-1].id if prods else st_["feed_prod"],
                       feed_sale=new[-1].id if new else st_["feed_sale"],
                       feed_exp=exps[-1].id if exps else st_.get("feed_exp", 0),
                       feed_rev=max(top_r, st_.get("feed_rev", 0)))

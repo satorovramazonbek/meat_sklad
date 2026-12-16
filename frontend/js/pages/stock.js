@@ -6,7 +6,7 @@ export default {
   async render(el, { actions }) {
     root = el;
     const kp = isKeeper();   // omborchi: faqat kirim (do'kon yoki sklad — yuqoridagi tugmadan tanlanadi)
-    actions.innerHTML = kp ? `<button class="btn primary" id="in">${icon("in")} Kirim: ${locName(state.loc)}</button>` : `${shopOnly() ? "" : giveMode() ? `<button class="btn" id="tr">${icon("out")} Do'konga berish</button>` : `<button class="btn" id="tr">${icon("refresh")} Ko'chirish</button>`}<button class="btn" id="mk">${icon("meat")} Tayyorlash</button><button class="btn primary" id="in">${icon("in")} Kirim: ${locName(state.loc)}</button>`;
+    actions.innerHTML = kp ? `<button class="btn" id="mk">${icon("meat")} Tayyorlash</button><button class="btn primary" id="in">${icon("in")} Kirim: ${locName(state.loc)}</button>` : `${shopOnly() ? "" : giveMode() ? `<button class="btn" id="tr">${icon("out")} Do'konga berish</button>` : `<button class="btn" id="tr">${icon("refresh")} Ko'chirish</button>`}<button class="btn" id="mk">${icon("meat")} Tayyorlash</button><button class="btn primary" id="in">${icon("in")} Kirim: ${locName(state.loc)}</button>`;
     if ($("#mk", actions)) $("#mk", actions).onclick = () => produceDialog(null, () => { $("#k", root).value = "produce"; load(); });
     $("#in", actions).onclick = () => pick("in");
     if ($("#tr", actions)) $("#tr", actions).onclick = () => pick("transfer");

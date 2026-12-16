@@ -48,7 +48,7 @@ async function load() {
   if (!list.length) { box.innerHTML = `<div class="empty">${icon("box")}Tovar yo'q</div>`; return; }
   box.innerHTML = `<table class="t"><thead><tr><th>Tovar</th><th class="hide-m">Kategoriya</th><th class="num">PLU</th>
     <th class="num">Narx</th>${isAdmin() ? '<th class="num hide-m">Tannarx</th>' : ""}<th class="num">${oneLoc() ? "Qoldiq" : "Qoldiq: " + locName(locs[0]).toLowerCase()}</th></tr></thead><tbody>
-    ${list.map((p) => `<tr class="click" data-id="${p.id}"><td><b>${esc(p.name)}</b>${p.barcode ? `<div class="faint">${esc(p.barcode)}</div>` : ""}</td>
+    ${list.map((p) => `<tr class="click" data-id="${p.id}"><td><b>${esc(p.name)}</b>${p.semi ? ' <span class="badge info">yarim tayyor</span>' : ""}${p.barcode ? `<div class="faint">${esc(p.barcode)}</div>` : ""}</td>
       <td class="hide-m muted">${esc(p.category)}</td><td class="num">${p.plu}</td><td class="num">${money(p.price)}<span class="faint">/${unitName(p.unit)}</span></td>
       ${isAdmin() ? `<td class="num hide-m muted">${money(p.cost_price)}</td>` : ""}
       ${locs.map((l) => `<td class="num"><span class="badge ${stk(p, l) <= 0 ? "bad" : stk(p, l) <= p.min_stock ? "warn" : "ok"}">${qty(stk(p, l), p.unit)}</span></td>`).join("")}</tr>`).join("")}</tbody></table>`;
@@ -68,7 +68,8 @@ async function openProduct(id) {
       ${isAdmin() ? `<div class="card stat"><div class="lbl">Tannarx</div><div class="val">${money(p.cost_price)}</div><div class="sub">ustama ${p.cost_price ? Math.round(((p.price - p.cost_price) / p.cost_price) * 100) : 0}%</div></div>
       <div class="card stat"><div class="lbl">Ombordagi qiymati</div><div class="val" style="font-size:1.2rem">${som(Math.max(0, oneLoc() ? stk(p, oneLoc()) : stk(p, "shop") + stk(p, "sklad")) * p.cost_price)}</div></div>` : ""}
     </div>
-    <div class="row">${isKeeper() && !state.readOnly ? `<button class="btn primary" data-a="in">${icon("in")} Kirim</button>` : ""}${canStock() ? `<button class="btn primary" data-a="in">${icon("in")} Kirim</button>${shopOnly() ? "" : giveMode() ? `<button class="btn" data-a="tr">${icon("out")} Do'konga berish</button>` : `<button class="btn" data-a="tr">${icon("refresh")} Ko'chirish</button>`}<button class="btn" data-a="off">${icon("minus")} Hisobdan chiqarish</button>
+    <div class="row">${isKeeper() && !state.readOnly ? (p.semi ? `<button class="btn primary" data-a="mk">${icon("meat")} Tayyorlash</button><button class="btn" data-a="in">${icon("in")} Kirim</button>`
+      : `<button class="btn primary" data-a="in">${icon("in")} Kirim</button><button class="btn" data-a="mk">${icon("meat")} Tayyorlash</button>`) : ""}${canStock() ? `<button class="btn primary" data-a="in">${icon("in")} Kirim</button>${shopOnly() ? "" : giveMode() ? `<button class="btn" data-a="tr">${icon("out")} Do'konga berish</button>` : `<button class="btn" data-a="tr">${icon("refresh")} Ko'chirish</button>`}<button class="btn" data-a="off">${icon("minus")} Hisobdan chiqarish</button>
       <button class="btn" data-a="adj">${icon("scale")} Inventarizatsiya</button><button class="btn" data-a="mk">${icon("meat")} Tayyorlash</button>${canEdit() ? `<button class="btn" data-a="ed">${icon("edit")} Tahrirlash</button>` : ""}` : ""}
       <button class="btn w" data-a="lbl">${icon("barcode")} Yorliq</button>
       ${canEdit() ? `<span class="sp"></span><button class="btn danger" data-a="del">${icon("trash")}</button>` : ""}</div>
@@ -139,8 +140,10 @@ async function editProduct(p, barcode = "") {
       <div class="field"><label>Sotish narxi (1 <span class="un">kg</span>)</label><input class="input" name="price" data-money value="${money(p?.price || 0)}"></div>
       <div class="field"><label>Tannarx (1 <span class="un">kg</span>)</label><input class="input" name="cost_price" data-money value="${money(p?.cost_price || 0)}"></div>
       <div class="field"><label>Minimal qoldiq (ogohlantirish)</label><input class="input" name="min_stock" inputmode="decimal" value="${p?.min_stock ?? 10}"></div>
-      ${p ? "" : `<div class="field"><label>Hozir kelgan miqdor (<span class="un">kg</span>)</label><input class="input" name="initial_stock" inputmode="decimal" value="0"></div>
-      <div class="field"><label>Qayerga keldi</label>${oneLoc() || state.user.location
+      <label class="check" style="grid-column:1/-1"><input type="checkbox" name="semi" ${p?.semi ? "checked" : ""}> <span><b>Yarim tayyor mahsulot</b> (katlet, qiyma, manti ...) —
+        o'zi kelmaydi, do'kondagi xom ashyodan «Tayyorlash» orqali qilinadi</span></label>
+      ${p ? "" : `<div class="field arr"><label>Hozir kelgan miqdor (<span class="un">kg</span>)</label><input class="input" name="initial_stock" inputmode="decimal" value="0"></div>
+      <div class="field arr"><label>Qayerga keldi</label>${oneLoc() || state.user.location
         ? `<div class="input" style="background:none"><span class="badge loc-${oneLoc() || state.user.location}">${locName(oneLoc() || state.user.location)}</span></div>`
         : `<div class="seg" id="nloc">${["shop", "sklad"].map((l) => `<button type="button" data-l="${l}" class="${state.loc === l ? "on" : ""}">${locName(l)}</button>`).join("")}</div>`}</div>`}
       <div class="field"><label>PLU (tarozi/yorliq kodi)</label><input class="input" name="plu" type="number" min="1" max="99999" value="${plu}"></div>
@@ -156,6 +159,8 @@ async function editProduct(p, barcode = "") {
   $$("#unit button", body).forEach((b) => (b.onclick = () => setU(b.dataset.u)));
   setU(unit);
   let nloc = oneLoc() || state.user.location || state.loc;
+  const semiU = () => $$(".arr", body).forEach((x) => x.classList.toggle("hidden", body.semi.checked));
+  body.semi.onchange = semiU; semiU();
   $$("#nloc button", body).forEach((b) => (b.onclick = () => { nloc = b.dataset.l; $$("#nloc button", body).forEach((x) => x.classList.toggle("on", x === b)); }));
   // Shu nomli tovar bor bo'lsa — yangisini yaratmasdan, mavjudiga kirim / tahrir
   const all = await api("/api/products?active=true").catch(() => []);
@@ -180,6 +185,7 @@ async function editProduct(p, barcode = "") {
     d.min_stock = parseNum(d.min_stock);
     d.initial_stock = parseNum(d.initial_stock);
     if (!p) { d.is_active = true; d.location = nloc; }
+    if (d.semi) d.initial_stock = 0;
     try {
       await api(p ? `/api/products/${p.id}` : "/api/products", { method: p ? "PUT" : "POST", body: d });
       m.close(); toast("Saqlandi", "ok"); load();
@@ -280,12 +286,18 @@ export function transferDialog(p, done) {
 export async function produceDialog(out, done) {
   const loc = state.loc;
   const products = (await api("/api/products?active=true")).sort((a, b) => a.name.localeCompare(b.name));
+  const semis = products.filter((x) => x.semi), raws = products.filter((x) => !x.semi);
+  const optOf = (list) => (sel) => list.map((x) => `<option value="${x.id}" ${x.id === sel ? "selected" : ""}>${esc(x.name)} — qoldiq ${qty(stk(x, loc), x.unit)}</option>`).join("");
+  let first = null;   // xom ashyo kartasidan ochilsa (masalan, Mol go'shti) — u xom ashyo bo'ladi, tayyor mahsulot emas
+  if (out && !out.semi && semis.length) { first = out; out = null; }
+  const optOut = optOf(semis.length ? semis : products), optIn = optOf(raws.concat(semis));
   const opt = (sel) => products.map((x) => `<option value="${x.id}" ${x.id === sel ? "selected" : ""}>${esc(x.name)} — qoldiq ${qty(stk(x, loc), x.unit)}</option>`).join("");
   const body = h(`<form class="stack">
     <div class="muted">Do'kondagi xom ashyodan tayyorlangan mahsulot. Xom ashyo qoldiqdan «… uchun olindi» deb ayiriladi,
       tayyor mahsulot qoldig'iga qo'shiladi va o'z narxida sotiladi.</div>
     <div class="grid g2">
-      <div class="field"><label>Nima tayyorlandi</label><select class="input" name="out">${opt(out?.id)}</select></div>
+      <div class="field"><label>Nima tayyorlandi (yarim tayyor mahsulot)</label><select class="input" name="out">${optOut(out?.id)}</select>
+        <span class="faint" style="font-size:.82rem">${semis.length ? "Ro'yxatda yo'qmi? Tovarlar → Yangi tovar → «Yarim tayyor» belgisi bilan oldindan qo'shing." : "Yarim tayyor mahsulotlar belgilanmagan — barcha tovarlar ko'rsatilmoqda."}</span></div>
       <div class="field"><label>Qancha tayyorlandi (<span id="ou">kg</span>)</label><input class="input big" name="oq" inputmode="decimal" required></div>
     </div>
     <div class="field"><label>Nimadan tayyorlandi (xom ashyo)</label><div class="stack" id="ins"></div>
@@ -296,9 +308,9 @@ export async function produceDialog(out, done) {
   const m = modal({ title: `Tayyorlash — ${locName(loc)}`, body, size: "wide",
     foot: `<button class="btn" data-c>Bekor</button><button class="btn primary" data-ok>${icon("check")} Saqlash</button>` });
   const byId = (id) => products.find((x) => x.id === Number(id));
-  const raw = products.find((x) => /mol go.?sht/i.test(x.name) && x.id !== out?.id) || products.find((x) => x.id !== out?.id);
+  const raw = first || raws.find((x) => /mol go.?sht/i.test(x.name) && x.id !== out?.id) || raws.find((x) => x.id !== out?.id) || products.find((x) => x.id !== out?.id);
   const addRow = (pid) => {
-    const r = h(`<div class="row nowrap ing-row"><select class="input sp" data-p style="min-width:0">${opt(pid)}</select>
+    const r = h(`<div class="row nowrap ing-row"><select class="input sp" data-p style="min-width:0">${optIn(pid)}</select>
       <input class="input" data-q inputmode="decimal" placeholder="miqdor" style="width:110px;flex:0 0 auto"><span class="faint" data-u style="width:34px;flex:0 0 auto"></span>
       <button type="button" class="btn ghost icon" data-x title="O'chirish">${icon("x")}</button></div>`);
     $("#ins", body).append(r);
@@ -325,7 +337,7 @@ export async function produceDialog(out, done) {
   body.uc.oninput = () => { ucTyped = body.uc.value.trim() !== ""; calc(); };
   body.out.onchange = calc;
   body.oq.oninput = calc;
-  $("#addin", body).onclick = () => { $("[data-q]", addRow(products[0].id)).focus(); };
+  $("#addin", body).onclick = () => { $("[data-q]", addRow((raws[0] || products[0]).id)).focus(); };
   addRow(raw?.id);
   calc();
   const ok = async () => {

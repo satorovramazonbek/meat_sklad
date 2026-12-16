@@ -89,6 +89,7 @@ class Product(Synced, Base):
     plu: Mapped[int] = mapped_column(Integer, unique=True)          # tarozi/yorliq kodi 1..99999
     barcode: Mapped[str | None] = mapped_column(String(32), unique=True, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    semi: Mapped[bool] = mapped_column(Boolean, default=False)   # yarim tayyor (katlet, qiyma...): «Tayyorlash» orqali to'ladi
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     category: Mapped[Category | None] = relationship(lazy="joined")
 

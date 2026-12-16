@@ -55,7 +55,7 @@ def product_out(p: Product) -> dict:
             "category": p.category.name if p.category else "", "unit": p.unit, "price": p.price,
             "cost_price": p.cost_price, "stock": float(p.stock), "wh_stock": float(p.wh_stock or 0),
             "min_stock": float(p.min_stock),
-            "plu": p.plu, "barcode": p.barcode or "", "is_active": p.is_active,
+            "plu": p.plu, "barcode": p.barcode or "", "is_active": p.is_active, "semi": bool(p.semi),
             "low": p.stock <= p.min_stock}
 
 

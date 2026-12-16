@@ -170,7 +170,7 @@ def transfer(data: TransferIn, db: Session = Depends(get_db), user: User = Depen
 
 
 @router.post("/produce")
-def produce(data: ProduceIn, db: Session = Depends(get_db), user: User = Depends(staff_only)):
+def produce(data: ProduceIn, db: Session = Depends(get_db), user: User = Depends(intake_only)):
     """Xom ashyo qoldiqdan ayiriladi («Katlet uchun olindi»), tayyor mahsulot qoldig'iga qo'shiladi.
     Hammasi bitta `ref` bilan bog'lanadi; tayyor mahsulot tannarxi — sarflangan xom ashyo qiymatidan."""
     loc = loc_check(data.location)

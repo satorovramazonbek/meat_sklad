@@ -70,6 +70,7 @@ class ProductIn(BaseModel):
     is_active: bool = True
     initial_stock: float = 0
     location: str = ""          # boshlang'ich qoldiq qayerga: shop | sklad (bo'sh — do'kon)
+    semi: bool = False          # yarim tayyor mahsulot (oldindan yaratiladi, «Tayyorlash» bilan to'ldiriladi)
 
 
 @router.get("/products")
@@ -146,7 +147,7 @@ def _check_unique(db: Session, p: Product, data: ProductIn):
         raise HTTPException(400, "Bu shtrix-kod boshqa tovarda bor")
     p.name, p.category_id, p.unit = data.name.strip(), data.category_id, data.unit
     p.price, p.cost_price, p.plu, p.barcode = data.price, data.cost_price, plu, bc
-    p.min_stock, p.is_active = to_qty(data.min_stock), data.is_active
+    p.min_stock, p.is_active, p.semi = to_qty(data.min_stock), data.is_active, bool(data.semi)
 
 
 @router.post("/products")

@@ -49,8 +49,8 @@ function look(box) {
       <div class="muted" id="tmst"></div>
       <label class="check"><input type="checkbox" id="osk" ${oskSetting() ? "checked" : ""}> Ekran klaviaturasi (matn maydonlari uchun)</label></div>
     ${state.mode === "local" ? `<div class="card pad stack"><h2>Sklad</h2>
-      <p class="muted" style="margin:0">Bu kompyuter faqat do'kon bilan ishlaydi. Sklad Telegram WebApp / botdan boshqariladi.</p>
-      <label class="check"><input type="checkbox" id="shsk" ${shopOnly() ? "" : "checked"}> Skladni shu kompyuterda ham ko'rsatish</label></div>` : ""}</div>`));
+      <p class="muted" style="margin:0">Sotuvchi bu kompyuterda faqat do'kon bilan ishlaydi. Egasi va omborchi skladni doim ko'radi (tovar skladga ham keladi).</p>
+      <label class="check"><input type="checkbox" id="shsk" ${localStorage.getItem("showSklad") === "1" ? "checked" : ""}> Sotuvchi va mudirga ham skladni ko'rsatish</label></div>` : ""}</div>`));
   const tmst = () => ($("#tmst", box).textContent = "Hozir: " + (isTouch() ? "sensorli rejim yoqilgan" : "oddiy rejim"));
   tmst();
   $$("#tm button", box).forEach((b) => (b.onclick = () => {
