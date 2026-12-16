@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from ..config import APP_MODE
 from ..db import get_db
 from ..models import Product, Sale, SaleItem, StockMove, User
-from ..security import admin_only, current_user, loc_guard, user_loc
+from ..security import admin_only, current_user, loc_guard, no_keeper, user_loc
 from ..services import settings as st
 from .common import add_stock, customer_debt, customer_or_404, loc_check, period, sale_out, stock_of, to_qty
 
@@ -33,7 +33,7 @@ class SaleIn(BaseModel):
 
 
 @router.post("")
-def create_sale(data: SaleIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def create_sale(data: SaleIn, db: Session = Depends(get_db), user: User = Depends(no_keeper)):
     if not data.items:
         raise HTTPException(400, "Savatcha bo'sh")
     if min(data.discount, data.paid_cash, data.paid_card) < 0:
@@ -93,6 +93,9 @@ def create_sale(data: SaleIn, db: Session = Depends(get_db), user: User = Depend
                          sale_id=sale.id, user_id=user.id, location=loc))
     db.commit()
     db.refresh(sale)
+    if APP_MODE == "local":   # egasi botda tezroq ko'rsin
+        from ..services import sync as sync_service
+        sync_service.kick()
     out = sale_out(sale, full=True)
     out["change"] = change
     if customer:

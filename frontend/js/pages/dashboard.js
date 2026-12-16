@@ -41,9 +41,10 @@ export default {
         ${kpi("Shu hafta", P.week, "o'tgan haftaning shu kunlariga", "ok")}
         ${kpi("Shu oy", P.month, "o'tgan oyning shu kunlariga", "warn")}
       </div>
-      <div class="grid g4 mt mini">
+      <div class="grid g4 mt mini dash-mini">
         ${admin ? `<div class="card stat"><div class="lbl">Bugungi foyda</div><div class="val">${som(P.today.profit)}</div><div class="sub">${delta(P.today.change.profit, "kechaga")}</div></div>
-          <div class="card stat"><div class="lbl">Oylik foyda</div><div class="val">${som(P.month.profit)}</div><div class="sub">${delta(P.month.change.profit, "o'tgan oyga")}</div></div>` : ""}
+          <div class="card stat"><div class="lbl">Oylik foyda</div><div class="val">${som(P.month.profit)}</div><div class="sub">${delta(P.month.change.profit, "o'tgan oyga")}</div></div>
+          <a class="card stat" href="#/expenses"><div class="lbl">Shu oy xarajat</div><div class="val sm" style="color:var(--bad)">${money(P.month.expenses || 0)}</div><div class="sub">sof foyda <b>${money(P.month.net ?? P.month.profit)}</b></div></a>` : ""}
         <div class="card stat"><div class="lbl">Bugun to'lovlar</div><div class="val sm">${money(P.today.cash)} <span class="faint">naqd</span></div>
           <div class="sub">karta ${money(P.today.card)} · qarzga ${money(P.today.debt)}</div></div>
         <a class="card stat" href="#/customers"><div class="lbl">Xaridorlar qarzi</div><div class="val" style="color:var(--bad)">${som(o.total_debt)}</div><div class="sub">batafsil →</div></a>

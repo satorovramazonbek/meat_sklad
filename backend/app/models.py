@@ -36,7 +36,7 @@ class User(Synced, Base):
     username: Mapped[str] = mapped_column(String(50), unique=True)
     full_name: Mapped[str] = mapped_column(String(120), default="")
     password_hash: Mapped[str] = mapped_column(String(200))
-    role: Mapped[str] = mapped_column(String(10), default="seller")  # admin | manager | seller
+    role: Mapped[str] = mapped_column(String(10), default="seller")  # admin | manager | keeper (omborchi: kirim + xarajat) | seller
     location: Mapped[str] = mapped_column(String(10), default="")      # "" = hammasi | shop | sklad
     telegram_id: Mapped[int | None] = mapped_column(BigInteger, unique=True, nullable=True)
     theme: Mapped[str] = mapped_column(String(20), default="light")
@@ -171,5 +171,20 @@ class DebtPayment(Synced, Base):
     card: Mapped[int] = mapped_column(BigInteger, default=0)
     note: Mapped[str] = mapped_column(String(255), default="")
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, index=True)
+    user: Mapped[User | None] = relationship(lazy="joined")
+
+
+class Expense(Synced, Base):
+    """Xarajat: xodimga avans/oylik, oylikdan ushlab qolish yoki boshqa xarajat (ijara, svet, transport...)."""
+    __tablename__ = "expenses"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10), default="other")   # advance | salary | deduct | other
+    worker: Mapped[str] = mapped_column(String(120), default="")      # xodim ismi (avans/oylik/ushlash uchun)
+    category: Mapped[str] = mapped_column(String(60), default="")     # boshqa xarajat turi: ijara, svet ...
+    amount: Mapped[int] = mapped_column(BigInteger, default=0)
+    location: Mapped[str] = mapped_column(String(10), default="shop")  # shop | sklad
+    note: Mapped[str] = mapped_column(String(255), default="")
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, index=True)
     user: Mapped[User | None] = relationship(lazy="joined")

@@ -187,6 +187,13 @@ async function telegram(box) {
     <form class="card pad stack" id="debt"><h2>${icon("wallet")} Qarzga sotish</h2>
       <p class="muted" style="margin:0">Firma (restoran, kafe, hamkor) — doim qarzga olishi mumkin.</p>
       <label class="check"><input type="checkbox" name="person_debt" ${s.person_debt ? "checked" : ""}> Oddiy xaridorga ham qarzga berish mumkin</label>
+      <div><button class="btn primary">Saqlash</button></div></form>
+    <form class="card pad stack" id="feed"><h2>${icon("receipt")} Sotuv xabarlari</h2>
+      <p class="muted" style="margin:0">Har bir sotuv (tovar, miqdor, narx, naqd/karta/qarz, sotuvchi, qolgan qoldiq) va har bir xarajat
+        egasining Telegramiga keladi. Do'kon kompyuteridagi sotuv internet bo'lsa ~1 daqiqada, internet yo'q bo'lsa — ulanganda keladi.</p>
+      <label class="check"><input type="checkbox" name="bot_notify_sales" ${s.bot_notify_sales !== false ? "checked" : ""}> Har bir sotuv va xarajatni yuborish</label>
+      <div class="field"><label>Qo'shimcha qabul qiluvchilar (Telegram ID, vergul bilan)</label><input class="input" name="bot_notify_extra" inputmode="numeric" value="${esc(s.bot_notify_extra || "")}" placeholder="masalan: 123456789">
+        <span class="faint" style="font-size:.82rem">Egasi (botga egasi parolida kirganlar) avtomatik oladi. Bu yerga sherik yoki hisobchini qo'shish mumkin — u botga /start yozib qo'ygan bo'lishi kerak.</span></div>
       <div><button class="btn primary">Saqlash</button></div></form></div>`);
   box.append(el);
   const put = async (body) => { state.settings = await api("/api/settings", { method: "PUT", body }); toast("Saqlandi", "ok"); draw(); };
@@ -199,6 +206,10 @@ async function telegram(box) {
   $$("[data-clear]", el).forEach((b) => (b.onclick = async () => {
     if (await confirmBox("Bu parol o'chirilsinmi? Shu rol bilan yangi kirish bo'lmaydi.", { danger: true, ok: "O'chirish" })) put({ [b.dataset.clear]: null }).catch(fail);
   }));
+  $("#feed", el).onsubmit = async (e) => {
+    e.preventDefault();
+    try { await put({ bot_notify_sales: $("#feed [name=bot_notify_sales]", el).checked, bot_notify_extra: $("#feed [name=bot_notify_extra]", el).value.replace(/[^\d,\- ]/g, "").trim() }); } catch (err) { fail(err); }
+  };
   $("#debt", el).onsubmit = async (e) => { e.preventDefault(); try { await put({ person_debt: $("#debt [name=person_debt]", el).checked }); } catch (err) { fail(err); } };
 }
 

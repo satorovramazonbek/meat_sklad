@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import DebtPayment, Product, Sale, SaleItem, StockMove, User
+from ..models import DebtPayment, Expense, Product, Sale, SaleItem, StockMove, User
 from ..security import admin_only, current_user, user_loc
 from .common import loc_check, period
 
@@ -18,6 +18,19 @@ router = APIRouter(prefix="/api/reports", tags=["reports"])
 def _lw(loc: str) -> list:
     """Joylashuv filtri: "" = hammasi, shop = do'kon, sklad = sklad."""
     return [Sale.location == loc_check(loc)] if loc else []
+
+
+def _expenses(db: Session, d1: datetime, d2: datetime, loc: str = "") -> dict:
+    """Xarajatlar turi bo'yicha; cash_out — kassadan chiqqan pul (ushlab qolish kirmaydi)."""
+    q = select(Expense.kind, func.coalesce(func.sum(Expense.amount), 0)).where(
+        Expense.created_at >= d1, Expense.created_at < d2).group_by(Expense.kind)
+    if loc:
+        q = q.where(Expense.location == loc_check(loc))
+    out = {"advance": 0, "salary": 0, "deduct": 0, "other": 0}
+    for k, v in db.execute(q):
+        out[k] = int(v)
+    out["cash_out"] = out["advance"] + out["salary"] + out["other"]
+    return out
 
 
 def _summary(db: Session, d1: datetime, d2: datetime, loc: str = "") -> dict:
@@ -229,6 +242,11 @@ def overview(location: str = "", db: Session = Depends(get_db), user: User = Dep
     if not is_admin:
         for v in periods.values():
             v.pop("profit", None); v["prev"].pop("profit", None); v["change"].pop("profit", None)
+    else:
+        rng = {"today": (t1, t2), "yesterday": (t1 - timedelta(days=1), t1), "week": (D(ws), t2), "month": (D(ms), t2)}
+        for k, (a, b) in rng.items():
+            ex = _expenses(db, a, b, loc)["cash_out"]
+            periods[k]["expenses"], periods[k]["net"] = ex, periods[k]["profit"] - ex
     t30 = t2 - timedelta(days=30)
     top = _by_product(db, t30, t2, loc)[:10]
     tot = sum(x["total"] for x in top) or 1
@@ -289,6 +307,9 @@ def stats(date_from: str | None = None, date_to: str | None = None, location: st
            "top": by_prod[:10], "least": least, "by_product": by_prod,
            "stock": _stock_rows(db, loc, {k: v["qty"] for k, v in sold.items()}, days),
            "by_user": _by_user(db, d1, d2, loc), "by_day": _by_day(db, d1, d2, loc), "total_debt": _total_debt(db)}
+    ex = _expenses(db, d1, d2, loc)
+    out["expenses"], out["net"] = ex, cur["profit"] - ex["cash_out"]
+    out["prev_net"] = prev["profit"] - _expenses(db, p1, d1, loc)["cash_out"]
     if product_id:
         p = db.get(Product, product_id)
         if not p:

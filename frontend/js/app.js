@@ -1,4 +1,4 @@
-import { $, $$, api, applyTheme, canStock, dt, esc, fail, h, icon, isAdmin, isTelegram, LOCS, logout, oneLoc, setLoc, state, toast } from "./core.js";
+import { $, $$, api, applyTheme, canIntake, canStock, dt, esc, fail, h, icon, isAdmin, isKeeper, isTelegram, LOCS, logout, oneLoc, setLoc, state, toast } from "./core.js";
 import { waitDesktop } from "./print.js";
 const openService = (...a) => import("./pages/settings.js").then((m) => m.openService(...a)).catch(fail);
 import { initTouch } from "./touch.js";
@@ -11,7 +11,8 @@ const PAGES = {
   pos: { title: "Kassa", short: "Kassa", icon: "cart", kbd: "F2", write: true, loc: true, load: () => import("./pages/pos.js") },
   sales: { title: "Sotuvlar", short: "Sotuvlar", icon: "receipt", loc: true, load: () => import("./pages/sales.js") },
   products: { title: "Tovarlar", short: "Tovarlar", icon: "box", loc: true, load: () => import("./pages/products.js") },
-  stock: { title: "Kirim, chiqim, ko'chirish", short: "Kirim", icon: "in", staff: true, write: true, loc: true, load: () => import("./pages/stock.js") },
+  stock: { title: "Kirim, chiqim, ko'chirish", short: "Kirim", icon: "in", intake: true, write: true, loc: true, load: () => import("./pages/stock.js") },
+  expenses: { title: "Xarajatlar", short: "Xarajat", icon: "wallet", intake: true, loc: true, load: () => import("./pages/expenses.js") },
   customers: { title: "Xaridorlar va qarzlar", short: "Xaridorlar", icon: "users", load: () => import("./pages/customers.js") },
   labels: { title: "Yorliq / shtrix-kod", short: "Yorliq", icon: "barcode", write: true, load: () => import("./pages/labels.js") },
   settings: { title: "Sozlamalar", short: "Sozlamalar", icon: "gear", load: () => import("./pages/settings.js") },
@@ -21,6 +22,7 @@ const MOBILE_NAV = () => {
   const r = state.user.role;
   const main = r === "admin" ? ["dashboard", "reports", "sales", "products"]
     : r === "manager" ? ["dashboard", "pos", "stock", "products"]
+    : r === "keeper" ? ["stock", "expenses", "products"]
     : ["pos", "sales", "customers", "products"];
   return main.filter(allowed).concat("more");
 };
@@ -124,7 +126,9 @@ function renderSetup(root) {
   };
 }
 
-const allowed = (k) => PAGES[k] && (!PAGES[k].admin || isAdmin()) && (!PAGES[k].staff || canStock()) && !(PAGES[k].write && state.readOnly);
+const KEEPER_PAGES = ["stock", "expenses", "products", "settings"];   // omborchi: kirim, xarajat, tovarlar
+const allowed = (k) => PAGES[k] && (!PAGES[k].admin || isAdmin()) && (!PAGES[k].staff || canStock())
+  && (!PAGES[k].intake || canIntake()) && (!isKeeper() || KEEPER_PAGES.includes(k)) && !(PAGES[k].write && state.readOnly);
 
 function renderShell(root) {
   const nav = Object.entries(PAGES).filter(([k]) => allowed(k))
@@ -169,7 +173,7 @@ function renderShell(root) {
 async function route() {
   let key = location.hash.replace(/^#\/?/, "").split("?")[0];
   if (key === "more") return showMore();
-  if (!allowed(key)) key = isTelegram || isAdmin() || state.user.role === "manager" ? "dashboard" : "pos";
+  if (!allowed(key)) key = isKeeper() ? "stock" : isTelegram || isAdmin() || state.user.role === "manager" ? "dashboard" : "pos";
   const p = PAGES[key];
   $$(".nav a, .bottom-nav a").forEach((a) => a.classList.toggle("active", a.dataset.page === key));
   $("#title").textContent = p.title;
@@ -199,7 +203,7 @@ function showMore() {
   const rest = Object.entries(PAGES).filter(([k]) => allowed(k) && !inBar.includes(k));
   const who = state.user.full_name || state.user.username;
   el.innerHTML = `<div class="card pad row nowrap me-card"><span class="ic-av">${esc((who[0] || "?").toUpperCase())}</span>
-      <div><b>${esc(who)}</b><div class="muted">${{ admin: "Egasi (CEO)", manager: "Menejer", seller: "Sotuvchi" }[state.user.role] || ""}${state.user.location ? " · " + LOCS[state.user.location] : ""}</div></div></div>
+      <div><b>${esc(who)}</b><div class="muted">${{ admin: "Egasi (CEO)", manager: "Menejer", keeper: "Omborchi", seller: "Sotuvchi" }[state.user.role] || ""}${state.user.location ? " · " + LOCS[state.user.location] : ""}</div></div></div>
     ${rest.length ? `<div class="card mt"><nav class="more-list">${rest.map(([k, p]) => `<a href="#/${k}">${icon(p.icon)}<span>${p.title}</span></a>`).join("")}</nav></div>` : ""}
     <div class="card mt"><nav class="more-list"><a href="javascript:void 0" id="lo2" class="out">${icon("logout")}<span>Chiqish</span></a></nav></div>
     <p class="faint" style="text-align:center;font-size:.8rem;margin:16px 0 0">Go'sht Sklad · versiya ${esc(state.version || "")}</p>`;

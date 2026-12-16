@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import LOCATIONS, Product, StockMove, User, new_uid
 from ..services import settings as st
-from ..security import current_user, loc_guard, staff_only, user_loc
+from ..security import current_user, intake_only, loc_guard, staff_only, user_loc
 from ..config import ONLY_LOC
 from .common import add_stock, loc_check, period, product_out, stock_of, to_qty
 
@@ -74,7 +74,7 @@ def _product(db: Session, pid: int) -> Product:
 
 
 @router.post("/in")
-def stock_in(data: StockIn, db: Session = Depends(get_db), user: User = Depends(staff_only)):
+def stock_in(data: StockIn, db: Session = Depends(get_db), user: User = Depends(intake_only)):
     p = _product(db, data.product_id)
     q = to_qty(data.qty, p.unit)
     if q <= 0:
@@ -85,6 +85,8 @@ def stock_in(data: StockIn, db: Session = Depends(get_db), user: User = Depends(
     old = max(Decimal(p.stock) + Decimal(p.wh_stock or 0), Decimal(0))
     if old + q > 0:  # o'rtacha tannarx (do'kon + sklad)
         p.cost_price = int(((old * p.cost_price) + q * cost) / (old + q))
+    if data.price is not None and user.role == "keeper":
+        data.price = None          # omborchi sotish narxini o'zgartirmaydi (faqat egasi/mudir)
     if data.price is not None:
         if data.price < 0:
             raise HTTPException(400, "Narx manfiy bo'lmaydi")

@@ -1,22 +1,23 @@
-import { $, $$, api, giveMode, oneLoc, shopOnly, daysAgo, dt, esc, fail, icon, locName, money, qty, state, stk, today } from "../core.js";
+import { $, $$, api, giveMode, isKeeper, oneLoc, shopOnly, daysAgo, dt, esc, fail, icon, locName, money, qty, state, stk, today } from "../core.js";
 import { produceDialog, stockDialog, transferDialog } from "./products.js";
 
 let root;
 export default {
   async render(el, { actions }) {
     root = el;
-    actions.innerHTML = `${shopOnly() ? "" : giveMode() ? `<button class="btn" id="tr">${icon("out")} Do'konga berish</button>` : `<button class="btn" id="tr">${icon("refresh")} Ko'chirish</button>`}<button class="btn" id="mk">${icon("meat")} Tayyorlash</button><button class="btn primary" id="in">${icon("in")} Kirim: ${locName(state.loc)}</button>`;
-    $("#mk", actions).onclick = () => produceDialog(null, () => { $("#k", root).value = "produce"; load(); });
+    const kp = isKeeper();   // omborchi: faqat kirim (do'kon yoki sklad — yuqoridagi tugmadan tanlanadi)
+    actions.innerHTML = kp ? `<button class="btn primary" id="in">${icon("in")} Kirim: ${locName(state.loc)}</button>` : `${shopOnly() ? "" : giveMode() ? `<button class="btn" id="tr">${icon("out")} Do'konga berish</button>` : `<button class="btn" id="tr">${icon("refresh")} Ko'chirish</button>`}<button class="btn" id="mk">${icon("meat")} Tayyorlash</button><button class="btn primary" id="in">${icon("in")} Kirim: ${locName(state.loc)}</button>`;
+    if ($("#mk", actions)) $("#mk", actions).onclick = () => produceDialog(null, () => { $("#k", root).value = "produce"; load(); });
     $("#in", actions).onclick = () => pick("in");
     if ($("#tr", actions)) $("#tr", actions).onclick = () => pick("transfer");
     el.innerHTML = `<div class="card"><div class="card-h" style="flex-wrap:wrap">
       <input class="input" type="date" id="d1" style="width:auto" value="${daysAgo(29)}"><span class="muted">—</span><input class="input" type="date" id="d2" style="width:auto" value="${today()}">
       <select class="input" id="k" style="width:auto"><option value="">Barcha harakatlar</option><option value="in" selected>Kirim</option><option value="writeoff">Hisobdan chiqarish</option>
         <option value="adjust">Inventarizatsiya</option><option value="transfer">${giveMode() ? "Do'konga berilgan" : "Ko'chirish"}</option><option value="produce">Tayyorlash (katlet va h.k.)</option><option value="sale">Sotuv</option><option value="void">Bekor qilingan sotuv</option></select>
-      <span class="sp"></span><button class="btn" id="wo">${icon("minus")} Hisobdan chiqarish</button></div>
+      <span class="sp"></span>${kp ? "" : `<button class="btn" id="wo">${icon("minus")} Hisobdan chiqarish</button>`}</div>
       <div id="sum" style="padding:12px 18px" class="muted"></div><div class="table-wrap" id="list"></div></div>`;
     ["#d1", "#d2", "#k"].forEach((s) => ($(s, el).onchange = load));
-    $("#wo", el).onclick = () => pick("writeoff");
+    if ($("#wo", el)) $("#wo", el).onclick = () => pick("writeoff");
     await load();
   },
 };

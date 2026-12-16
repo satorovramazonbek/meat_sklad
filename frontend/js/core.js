@@ -94,7 +94,10 @@ export const isAdmin = () => state.user && state.user.role === "admin";
 export const canEdit = () => isAdmin() && !state.readOnly;
 // Kirim, chiqim, ko'chirish: administrator yoki mudir
 export const canStock = () => state.user && ["admin", "manager"].includes(state.user.role) && !state.readOnly;
-export const ROLES = { admin: "Egasi / administrator", manager: "Mudir (kirim, ko'chirish)", seller: "Sotuvchi" };
+export const ROLES = { admin: "Egasi / administrator", manager: "Mudir (kirim, ko'chirish)", keeper: "Omborchi (kirim va xarajat)", seller: "Sotuvchi" };
+// Omborchi: faqat tovar kirimi (do'kon yoki sklad) va xarajatlar
+export const isKeeper = () => state.user && state.user.role === "keeper";
+export const canIntake = () => state.user && ["admin", "manager", "keeper"].includes(state.user.role) && !state.readOnly;
 
 // Pul maydoni: yozayotganda bo'sh joy bilan guruhlash
 export function moneyInput(input) {

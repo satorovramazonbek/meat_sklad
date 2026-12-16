@@ -1,5 +1,5 @@
 import { withNumpad } from "../touch.js";
-import { $, $$, api, canEdit, canStock, giveMode, oneLoc, shopOnly, LOCS, locName, state, stk, confirmBox, promptBox, dt, esc, fail, formData, h, icon, isAdmin, modal, money, moneyInput, parseNum, qty, som, toast, unitName } from "../core.js";
+import { $, $$, api, canEdit, canStock, isKeeper, giveMode, oneLoc, shopOnly, LOCS, locName, state, stk, confirmBox, promptBox, dt, esc, fail, formData, h, icon, isAdmin, modal, money, moneyInput, parseNum, qty, som, toast, unitName } from "../core.js";
 import { labelDialog } from "./labels.js";
 
 let root, cats = [], catId = 0, archived = false;
@@ -68,7 +68,7 @@ async function openProduct(id) {
       ${isAdmin() ? `<div class="card stat"><div class="lbl">Tannarx</div><div class="val">${money(p.cost_price)}</div><div class="sub">ustama ${p.cost_price ? Math.round(((p.price - p.cost_price) / p.cost_price) * 100) : 0}%</div></div>
       <div class="card stat"><div class="lbl">Ombordagi qiymati</div><div class="val" style="font-size:1.2rem">${som(Math.max(0, oneLoc() ? stk(p, oneLoc()) : stk(p, "shop") + stk(p, "sklad")) * p.cost_price)}</div></div>` : ""}
     </div>
-    <div class="row">${canStock() ? `<button class="btn primary" data-a="in">${icon("in")} Kirim</button>${shopOnly() ? "" : giveMode() ? `<button class="btn" data-a="tr">${icon("out")} Do'konga berish</button>` : `<button class="btn" data-a="tr">${icon("refresh")} Ko'chirish</button>`}<button class="btn" data-a="off">${icon("minus")} Hisobdan chiqarish</button>
+    <div class="row">${isKeeper() && !state.readOnly ? `<button class="btn primary" data-a="in">${icon("in")} Kirim</button>` : ""}${canStock() ? `<button class="btn primary" data-a="in">${icon("in")} Kirim</button>${shopOnly() ? "" : giveMode() ? `<button class="btn" data-a="tr">${icon("out")} Do'konga berish</button>` : `<button class="btn" data-a="tr">${icon("refresh")} Ko'chirish</button>`}<button class="btn" data-a="off">${icon("minus")} Hisobdan chiqarish</button>
       <button class="btn" data-a="adj">${icon("scale")} Inventarizatsiya</button><button class="btn" data-a="mk">${icon("meat")} Tayyorlash</button>${canEdit() ? `<button class="btn" data-a="ed">${icon("edit")} Tahrirlash</button>` : ""}` : ""}
       <button class="btn w" data-a="lbl">${icon("barcode")} Yorliq</button>
       ${canEdit() ? `<span class="sp"></span><button class="btn danger" data-a="del">${icon("trash")}</button>` : ""}</div>
@@ -102,13 +102,13 @@ export function stockDialog(p, kind, done) {
   const body = h(`<form class="stack"><div class="muted">${esc(p.name)} · <span class="badge loc-${loc}">${locName(loc)}</span> qoldig'i: <b>${qty(stk(p, loc), p.unit)}</b></div>
     <div class="field"><label>${kind === "adjust" ? "Haqiqiy qoldiq" : "Miqdor"} (${unitName(p.unit)})</label><input class="input big" name="qty" inputmode="decimal" required></div>
     ${kind === "in" ? `<div class="grid g2"><div class="field"><label>Tannarx (1 ${unitName(p.unit)})</label><input class="input" name="cost_price" data-money value="${money(p.cost_price)}"></div>
-      <div class="field"><label>Sotish narxi (1 ${unitName(p.unit)})</label><input class="input" name="price" data-money value="${money(p.price)}"></div>
+      ${isKeeper() ? "" : `<div class="field"><label>Sotish narxi (1 ${unitName(p.unit)})</label><input class="input" name="price" data-money value="${money(p.price)}"></div>`}
       <div class="field"><label>Yetkazib beruvchi</label><input class="input" name="supplier"></div></div><div class="muted" id="tot"></div>` : ""}
     <div class="field"><label>Izoh</label><input class="input" name="note"></div></form>`);
   const m = modal({ title: `${titles[kind]} — ${locName(loc)}`, body, foot: `<button class="btn" data-c>Bekor</button><button class="btn primary" data-ok>Saqlash</button>` });
   if (kind === "in") {
     const cp = moneyInput($("[name=cost_price]", body));
-    moneyInput($("[name=price]", body));
+    if ($("[name=price]", body)) moneyInput($("[name=price]", body));
     const upd = () => ($("#tot", body).innerHTML = `Jami: <b>${som(parseNum(body.qty.value) * parseNum(cp.value))}</b>`);
     body.qty.addEventListener("input", upd);
     cp.addEventListener("input", upd);
@@ -119,7 +119,7 @@ export function stockDialog(p, kind, done) {
     const url = { in: "/api/stock/in", writeoff: "/api/stock/writeoff", adjust: "/api/stock/adjust" }[kind];
     const payload = kind === "adjust" ? { product_id: p.id, actual: q, note: d.note, location: loc }
       : { product_id: p.id, qty: q, note: d.note, cost_price: d.cost_price ?? undefined, supplier: d.supplier || "", location: loc,
-          price: kind === "in" && parseNum(d.price) !== Number(p.price) ? parseNum(d.price) : undefined };
+          price: kind === "in" && d.price !== undefined && parseNum(d.price) !== Number(p.price) ? parseNum(d.price) : undefined };
     try { await api(url, { method: "POST", body: payload }); m.close(); toast("Saqlandi", "ok"); done && done(); } catch (e) { fail(e); }
   };
   $("[data-ok]", m.el).onclick = ok;

@@ -71,6 +71,14 @@ function draw() {
         <div class="sub">qaytarildi ${money(s.debt_paid_cash + s.debt_paid_card)}</div></div>
       <div class="card stat"><div class="lbl">${icon("scale")} Sotilgan go'sht</div><div class="val sm">${qty(s.kg_sold, "kg")}</div><div class="sub">${delta(c.kg_sold)}</div></div>
     </div>
+    ${r.expenses ? `<div class="grid g4 mt mini">
+      <a class="card stat" href="#/expenses"><div class="lbl">${icon("wallet")} Xarajatlar</div><div class="val sm" style="color:var(--bad)">${money(r.expenses.cash_out)}</div>
+        <div class="sub">avans ${money(r.expenses.advance)} · oylik ${money(r.expenses.salary)}</div></a>
+      <div class="card stat"><div class="lbl">Boshqa xarajat</div><div class="val sm">${money(r.expenses.other)}</div><div class="sub">ushlab qolindi ${money(r.expenses.deduct)}</div></div>
+      <div class="card stat"><div class="lbl">Sof foyda</div><div class="val sm" style="color:${r.net < 0 ? "var(--bad)" : "var(--ok)"}">${money(r.net)}</div>
+        <div class="sub">foyda − xarajat · oldingi ${money(r.prev_net)}</div></div>
+      <div class="card stat"><div class="lbl">Sof foyda ulushi</div><div class="val sm">${s.revenue ? Math.round((r.net / s.revenue) * 1000) / 10 : 0}%</div><div class="sub">savdoga nisbatan</div></div>
+    </div>` : ""}
 
     <div class="card mt"><div class="card-h"><h3>Savdo dinamikasi</h3><span class="sp"></span>${delta(r.growth, { day: "oldingi kunga", week: "oldingi haftaga", month: "oldingi oyga" }[r.group])}</div>
       <div class="cpad">${colChart(r.series, { group: r.group })}</div></div>

@@ -682,3 +682,4 @@ a.card.stat { text-decoration: none; color: inherit; }
 .cpad { padding: var(--s4) var(--s5) var(--s5); }
 @media (max-width: 820px) { .cpad { padding: var(--s3) var(--s3) var(--s4); } }
 .rk-main b .mv { display: inline; }
+.dash-mini { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }

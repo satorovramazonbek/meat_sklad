@@ -1,6 +1,7 @@
 """Telegram bot: sklad va do'konni chat orqali boshqarish + WebApp tugmasi.
 
-Bot o'zi hech kimga xabar/bildirishnoma yubormaydi — faqat yozgan odamga javob beradi.
+Bot o'zi faqat egasiga yozadi: har bir sotuv/xarajat (Sozlamalar → Telegram bot), kunlik zaxira, disk ogohlantirishi.
+Do'kon kompyuteridagi sotuvlar sinxron orqali serverga kelgach (sotuvdan ~1 daqiqa keyin, internet bo'lsa) yuboriladi.
 Hamma amallar serverning o'z API'si orqali bajariladi (qoldiq tekshiruvi, huquqlar, sinxron bir xil).
 
 Kirish: /start → parol. Har bir rolga alohida parol (Sozlamalar → Telegram bot):
@@ -29,7 +30,7 @@ WEBAPP = os.environ.get("WEBAPP_URL", "").strip().rstrip("/")
 API_URL = os.environ.get("API_URL", "http://127.0.0.1:8000").rstrip("/")
 TG = f"https://api.telegram.org/bot{TOKEN}/"
 LOCS = {"sklad": "Sklad", "shop": "Do'kon"}
-ROLE_TEXT = {"admin": "Egasi", "manager": "Mudir", "seller": "Sotuvchi"}
+ROLE_TEXT = {"admin": "Egasi", "manager": "Mudir", "keeper": "Omborchi", "seller": "Sotuvchi"}
 # parol kaliti -> (rol, joy)
 BOT_ROLES = {"bot_pw_admin": ("admin", ""), "bot_pw_sklad": ("manager", "sklad"), "bot_pw_shop": ("seller", "shop")}
 
@@ -603,6 +604,18 @@ def _save_state(s: dict):
     _state_file().write_text(json.dumps(s), encoding="utf-8")
 
 
+import threading as _th
+_state_lock = _th.Lock()
+
+
+def _update_state(**kv):
+    """Bir nechta oqim (zaxira, sotuv xabarlari) bir faylga yozadi — bir-birining yozganini o'chirmasin."""
+    with _state_lock:
+        s = _state()
+        s.update(kv)
+        _save_state(s)
+
+
 def send_file(chat: int, name: str, data: bytes, caption: str = ""):
     """Telegram sendDocument (multipart) — tashqi kutubxonasiz."""
     b = "----gs" + os.urandom(8).hex()
@@ -670,16 +683,133 @@ def watchdog():
             now = datetime.now()
             if now.hour >= BACKUP_HOUR and st_.get("backup") != date.today().isoformat():
                 if daily_backup():
-                    st_["backup"] = date.today().isoformat()
+                    _update_state(backup=date.today().isoformat())
             msg = check_disk()
             if msg and time.time() - st_.get("disk_alert", 0) > 12 * 3600:
                 for c in _admin_chats():
                     send(c, msg)
-                st_["disk_alert"] = time.time()
-            _save_state(st_)
+                _update_state(disk_alert=time.time())
         except Exception as e:
             print("nazorat:", repr(e))
         time.sleep(1800)
+
+
+# ---------------- har bir sotuv / xarajat egasiga ----------------
+FEED_BATCH = 12   # bir martada shundan ko'p kelsa (internet yo'q edi) — bitta umumiy xabar
+
+
+def _feed_chats(db) -> list[int]:
+    from app.services import settings as stt
+    cfg = stt.get_all(db)
+    if cfg.get("bot_notify_sales") is False:
+        return []
+    out = list(_admin_chats())
+    for x in str(cfg.get("bot_notify_extra") or "").replace(";", ",").split(","):
+        x = x.strip()
+        if x.lstrip("-").isdigit() and int(x) not in out:
+            out.append(int(x))
+    return out
+
+
+def _who(u) -> str:
+    return h((u.full_name or u.username) if u else "—")
+
+
+def _left(p, loc) -> str:
+    if p is None:
+        return ""
+    v = p.wh_stock if loc == "sklad" else p.stock
+    return f" <i>(qoldi {qty(v or 0, p.unit)})</i>"
+
+
+def sale_msg(s, db) -> str:
+    from app.models import Product
+    loc = s.location or "shop"
+    lines = [f"🧾 <b>Sotuv № {h(s.no or s.id)}</b> · {LOCS.get(loc, loc)} · {s.created_at:%d.%m %H:%M}",
+             f"👤 Sotuvchi: {_who(s.user)}"]
+    for i in s.items:
+        p = db.get(Product, i.product_id) if i.product_id else None
+        lines.append(f"• {h(i.name)} — {qty(i.qty, i.unit)} × {money(i.price)} = <b>{money(i.total)}</b>{_left(p, loc)}")
+    if s.discount:
+        lines.append(f"Chegirma: −{money(s.discount)}")
+    lines.append(f"<b>Jami: {money(s.total)} so'm</b>")
+    pay = [f"💵 naqd {money(s.paid_cash)}" if s.paid_cash else "", f"💳 karta {money(s.paid_card)}" if s.paid_card else "",
+           f"📒 qarz {money(s.debt)}" if s.debt else ""]
+    lines.append(" · ".join(x for x in pay if x) or "—")
+    if s.customer:
+        lines.append(f"🤝 Xaridor: {h(s.customer.name)}")
+    profit = s.total - sum(int(i.cost_price * i.qty) for i in s.items)
+    lines.append(f"📈 Foyda: {money(profit)}")
+    if s.status == "void":
+        lines.append("❌ <b>Bu chek bekor qilingan</b>")
+    return "\n".join(lines)
+
+
+def expense_msg(e) -> str:
+    from app.routers.expenses import KINDS
+    loc = e.location or "shop"
+    what = h(e.worker) if e.kind != "other" else h(e.category or "xarajat")
+    t = (f"💸 <b>{KINDS.get(e.kind, e.kind)}</b> · {LOCS.get(loc, loc)} · {e.created_at:%d.%m %H:%M}\n"
+         f"{what}: <b>{money(e.amount)} so'm</b>")
+    if e.note:
+        t += f"\n📝 {h(e.note)}"
+    return t + f"\n👤 Kiritdi: {_who(e.user)}"
+
+
+def feed_once() -> int:
+    from sqlalchemy import func, select
+    from app.models import Expense, Sale
+    st_ = _state()
+    sent = 0
+    with _db() as db:
+        top_s = db.scalar(select(func.max(Sale.id))) or 0
+        top_e = db.scalar(select(func.max(Expense.id))) or 0
+        top_r = db.scalar(select(func.max(Sale.rev))) or 0
+        if "feed_sale" not in st_:   # birinchi ishga tushish: eski sotuvlarni yubormaymiz
+            _update_state(feed_sale=top_s, feed_exp=top_e, feed_rev=top_r)
+            return 0
+        chats_ = _feed_chats(db)
+        new = list(db.scalars(select(Sale).where(Sale.id > st_["feed_sale"]).order_by(Sale.id).limit(500)))
+        voids = list(db.scalars(select(Sale).where(Sale.id <= st_["feed_sale"], Sale.rev > st_.get("feed_rev", 0),
+                                                   Sale.rev <= top_r, Sale.status == "void").order_by(Sale.id).limit(50)))
+        exps = list(db.scalars(select(Expense).where(Expense.id > st_.get("feed_exp", 0)).order_by(Expense.id).limit(200)))
+        msgs = []
+        if len(new) > FEED_BATCH:
+            done = [x for x in new if x.status == "done"]
+            by_loc = {}
+            for x in done:
+                by_loc.setdefault(x.location or "shop", []).append(x)
+            t = [f"📥 <b>{len(new)} ta sotuv keldi</b> (kompyuter internetsiz ishlagan bo'lsa, bittada keladi)"]
+            for loc, xs in by_loc.items():
+                t.append(f"{LOCS.get(loc, loc)}: {len(xs)} ta chek, <b>{money(sum(x.total for x in xs))} so'm</b> "
+                         f"(naqd {money(sum(x.paid_cash for x in xs))}, karta {money(sum(x.paid_card for x in xs))}, "
+                         f"qarz {money(sum(x.debt for x in xs))})")
+            t.append(f"{new[0].created_at:%d.%m %H:%M} — {new[-1].created_at:%d.%m %H:%M}")
+            msgs.append("\n".join(t))
+            msgs += [sale_msg(x, db) for x in new[-3:]]
+        else:
+            msgs += [sale_msg(x, db) for x in new]
+        for x in voids:
+            msgs.append(f"❌ <b>Chek № {h(x.no or x.id)} bekor qilindi</b> · {LOCS.get(x.location or 'shop')} · "
+                        f"{money(x.total)} so'm" + (f"\nSabab: {h(x.note)}" if x.note else ""))
+        msgs += [expense_msg(e) for e in exps]
+        for m in msgs:
+            for c in chats_:
+                send(c, m)
+                sent += 1
+        _update_state(feed_sale=new[-1].id if new else st_["feed_sale"],
+                      feed_exp=exps[-1].id if exps else st_.get("feed_exp", 0),
+                      feed_rev=max(top_r, st_.get("feed_rev", 0)))
+    return sent
+
+
+def feeder():
+    while True:
+        try:
+            feed_once()
+        except Exception as e:
+            print("sotuv xabari:", repr(e))
+        time.sleep(20)
 
 
 def main():
@@ -707,6 +837,7 @@ def main():
     print(f"Bot ishlayapti: @{me['username']}  (API: {API_URL})")
     import threading
     threading.Thread(target=watchdog, name="watchdog", daemon=True).start()
+    threading.Thread(target=feeder, name="feeder", daemon=True).start()
     offset = 0
     while True:
         try:

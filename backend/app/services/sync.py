@@ -207,6 +207,27 @@ def _due(c: dict) -> bool:
     return datetime.now() - last >= wait
 
 
+_wake = threading.Event()
+_kicked = {"at": 0.0}
+
+
+def kick():
+    """Sotuv/xarajat bo'ldi — tez orada (≈1 daqiqa ichida) serverga yuborish, egasi botda darrov ko'rsin.
+    Internet bo'lmasa — oddiy jadval bo'yicha keyinroq yuboriladi."""
+    _kicked["at"] = time.time()
+    _wake.set()
+
+
+def _kick_due(c: dict) -> bool:
+    if not _kicked["at"] or not c["interval_minutes"] or not c["url"] or not c["key"]:
+        return False
+    if time.time() - _kicked["at"] < 20:     # bir nechta sotuvni bitta yuborishga yig'amiz
+        return False
+    if c["last_error"] and c["last_attempt"]:  # internet yo'q — har sotuvda qayta urinmaymiz
+        return datetime.now() - datetime.fromisoformat(c["last_attempt"]) >= timedelta(minutes=2)
+    return True
+
+
 def _loop():
     time.sleep(15)
     while True:
@@ -215,11 +236,14 @@ def _loop():
         except Exception:
             pass
         try:
-            if _due(load()):
+            c = load()
+            if _due(c) or _kick_due(c):
+                _kicked["at"] = 0.0
                 sync_now()
         except Exception:
             pass
-        time.sleep(30)
+        _wake.wait(30 if not _kicked["at"] else 22)
+        _wake.clear()
 
 
 def start_background():

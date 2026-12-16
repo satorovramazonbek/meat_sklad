@@ -22,6 +22,8 @@ DEFAULTS: dict = {
     "bot_pw_sklad": "",
     "bot_pw_shop": "",
     "currency": "so'm",
+    "bot_notify_sales": True,    # har bir sotuv va xarajatni egasining Telegramiga yuborish
+    "bot_notify_extra": "",      # qo'shimcha qabul qiluvchilar: Telegram ID'lar (vergul bilan), masalan sherik
 }
 
 

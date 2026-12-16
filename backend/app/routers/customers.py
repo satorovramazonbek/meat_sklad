@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Customer, DebtPayment, Sale, User
-from ..security import admin_only, current_user
+from ..security import admin_only, current_user, no_keeper
 from .common import customer_debt, customer_or_404
 
 router = APIRouter(prefix="/api/customers", tags=["customers"])
@@ -125,7 +125,7 @@ def customer_detail(cid: int, db: Session = Depends(get_db), _=Depends(current_u
 
 
 @router.post("/{cid}/payments")
-def add_payment(cid: int, data: PaymentIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def add_payment(cid: int, data: PaymentIn, db: Session = Depends(get_db), user: User = Depends(no_keeper)):
     c = customer_or_404(db, cid)
     if data.cash < 0 or data.card < 0 or data.cash + data.card <= 0:
         raise HTTPException(400, "To'lov summasini kiriting")

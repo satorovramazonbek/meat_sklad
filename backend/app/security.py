@@ -57,13 +57,27 @@ def admin_only(user: User = Depends(current_user)) -> User:
     return user
 
 
-ROLES = {"admin": "Egasi / administrator", "manager": "Mudir", "seller": "Sotuvchi"}
+ROLES = {"admin": "Egasi / administrator", "manager": "Mudir", "keeper": "Omborchi (kirim va xarajat)", "seller": "Sotuvchi"}
 
 
 def staff_only(user: User = Depends(current_user)) -> User:
     """Kirim, chiqim, ko'chirish: administrator yoki mudir."""
     if user.role not in ("admin", "manager"):
         raise HTTPException(403, "Bu amal mudir yoki administrator uchun")
+    return user
+
+
+def intake_only(user: User = Depends(current_user)) -> User:
+    """Tovar kirimi va xarajat: administrator, mudir yoki omborchi."""
+    if user.role not in ("admin", "manager", "keeper"):
+        raise HTTPException(403, "Bu amal omborchi, mudir yoki administrator uchun")
+    return user
+
+
+def no_keeper(user: User = Depends(current_user)) -> User:
+    """Omborchi sotuv qilmaydi."""
+    if user.role == "keeper":
+        raise HTTPException(403, "Omborchi sotuv va qarz to'lovini kirita olmaydi")
     return user
 
 

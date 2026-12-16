@@ -13,10 +13,10 @@ from decimal import Decimal
 from sqlalchemy import event, func, inspect, select, text
 from sqlalchemy.orm import Session
 
-from ..models import (Category, Customer, DebtPayment, Product, Sale, SaleItem, Setting, StockMove,
+from ..models import (Category, Customer, DebtPayment, Expense, Product, Sale, SaleItem, Setting, StockMove,
                       Tombstone, User, new_uid)
 
-ORDER = [User, Category, Customer, Product, Setting, Sale, SaleItem, StockMove, DebtPayment]
+ORDER = [User, Category, Customer, Product, Setting, Sale, SaleItem, StockMove, DebtPayment, Expense]
 BY_TABLE = {m.__tablename__: m for m in ORDER}
 SKIP_COLS = {"id", "rev"}
 DERIVED = {Product: {"stock", "wh_stock"}}          # sinxron qilinmaydi va "o'zgarish" hisoblanmaydi
