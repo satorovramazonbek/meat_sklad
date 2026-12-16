@@ -11,6 +11,7 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from ..config import DATA_DIR
 
@@ -24,7 +25,30 @@ _lock = threading.Lock()
 _started = False
 
 
+def _preset() -> dict:
+    """O'rnatuvchiga oldindan joylangan ulanish (exe yonidagi sync_preset.json): faqat birinchi ochilishda
+    sync.json yo'q bo'lsa ishlatiladi — do'konda hech narsa kiritmasdan sinxron o'zi boshlanadi."""
+    import sys
+    if not getattr(sys, "frozen", False):
+        return {}
+    try:
+        d = json.loads((Path(sys.executable).parent / "sync_preset.json").read_text(encoding="utf-8"))
+        return {"url": str(d.get("url", "")).strip().rstrip("/"), "key": str(d.get("key", "")).strip()} if d.get("key") else {}
+    except Exception:
+        return {}
+
+
 def load() -> dict:
+    if not CONF.exists():
+        p = _preset()
+        if p:
+            c = {**DEFAULT, **p}
+            c["url"] = c["url"] or DEFAULT_URL
+            try:
+                _save(c)
+            except Exception:
+                pass
+            return c
     try:
         c = {**DEFAULT, **json.loads(CONF.read_text(encoding="utf-8"))}
     except Exception:

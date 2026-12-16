@@ -40,6 +40,7 @@ class ProduceIn(BaseModel):
     inputs: list[ProduceItem]
     note: str = ""
     location: str = "shop"
+    unit_cost: int | None = None   # 1 birlik tannarxi qo'lda (bo'sh — xom ashyodan hisoblanadi)
 
 
 class WriteOff(BaseModel):
@@ -154,7 +155,8 @@ def transfer(data: TransferIn, db: Session = Depends(get_db), user: User = Depen
                          user_id=user.id, location=src, ref=ref, supplier=who))
         db.commit()
         return product_out(p)
-    note = data.note.strip() or f"{LOCATIONS[src]} → {LOCATIONS[dst]}"
+    u = "kg" if p.unit == "kg" else "dona"
+    note = f"{LOCATIONS[dst]}ga {float(q):g} {u} berildi" + (f" · {data.note.strip()}" if data.note.strip() else "")
     add_stock(p, src, -q)
     add_stock(p, dst, q)
     db.add(StockMove(product_id=p.id, kind="transfer", qty=-q, cost_price=p.cost_price, note=note,
@@ -201,6 +203,10 @@ def produce(data: ProduceIn, db: Session = Depends(get_db), user: User = Depends
         db.add(StockMove(product_id=p.id, kind="produce", qty=-q, cost_price=p.cost_price, ref=ref, user_id=user.id,
                          location=loc, note=f"{out.name} uchun olindi" + (f" · {note}" if note else "")))
     unit_cost = int(total / oq)
+    if data.unit_cost is not None:
+        if data.unit_cost < 0:
+            raise HTTPException(400, "Tannarx manfiy bo'lmasin")
+        unit_cost = int(data.unit_cost)
     old = max(Decimal(out.stock) + Decimal(out.wh_stock or 0), Decimal(0))
     out.cost_price = int(((old * out.cost_price) + oq * unit_cost) / (old + oq))
     add_stock(out, loc, oq)
@@ -209,6 +215,13 @@ def produce(data: ProduceIn, db: Session = Depends(get_db), user: User = Depends
                      location=loc, note=f"Tayyorlandi: {src}" + (f" · {note}" if note else "")))
     db.commit()
     return {"product": product_out(out), "unit_cost": unit_cost, "total_cost": int(total)}
+
+
+def _kind_text(m) -> str:
+    if m.kind == "transfer":   # ko'chirish: chiqqan joyda «Do'konga berildi», kelgan joyda «Skladdan keldi»
+        other = "shop" if m.location == "sklad" else "sklad"
+        return f"{LOCATIONS[other]}ga berildi" if m.qty < 0 else f"{LOCATIONS[other]}dan keldi"
+    return KINDS.get(m.kind, m.kind)
 
 
 @router.get("/moves")
@@ -227,7 +240,7 @@ def moves(product_id: int | None = None, kind: str = "", location: str = "", dat
     rows = db.scalars(stmt.order_by(StockMove.created_at.desc(), StockMove.id.desc()).limit(min(limit, 5000)))
     return [{"id": m.id, "created_at": m.created_at.isoformat(timespec="seconds"),
              "product_id": m.product_id, "product": m.product.name, "unit": m.product.unit,
-             "kind": m.kind, "kind_text": ("Do'konga berildi" if ONLY_LOC and m.kind == "transfer" else KINDS.get(m.kind, m.kind)), "qty": float(m.qty),
+             "kind": m.kind, "kind_text": _kind_text(m), "qty": float(m.qty),
              "location": m.location or "shop", "location_text": LOCATIONS.get(m.location or "shop"),
              "cost_price": m.cost_price, "sum": int(abs(m.qty) * m.cost_price),
              "supplier": m.supplier, "receiver": m.supplier if m.kind == "transfer" else "", "note": m.note, "sale_id": m.sale_id, "sale_no": m.sale.no if m.sale else None,

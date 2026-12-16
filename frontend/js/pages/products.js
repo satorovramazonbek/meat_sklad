@@ -42,16 +42,16 @@ async function load() {
   if (!root || !root.isConnected) return;
   const list = await api(`/api/products?active=${!archived}&q=${encodeURIComponent($("#q", root).value)}${catId ? "&category_id=" + catId : ""}`);
   const kg = (l) => list.filter((p) => p.unit === "kg").reduce((s, p) => s + stk(p, l), 0);
-  const locs = oneLoc() ? [oneLoc()] : ["shop", "sklad"];
+  const locs = [oneLoc() || state.loc];   // har joy qoldig'i alohida: yuqoridagi Do'kon / Sklad tugmasi bilan almashadi
   $("#sum", root).textContent = `${list.length} ta tovar · ` + locs.map((l) => `${locName(l).toLowerCase()}da ${qty(kg(l), "kg")}`).join(" · ");
   const box = $("#list", root);
   if (!list.length) { box.innerHTML = `<div class="empty">${icon("box")}Tovar yo'q</div>`; return; }
   box.innerHTML = `<table class="t"><thead><tr><th>Tovar</th><th class="hide-m">Kategoriya</th><th class="num">PLU</th>
-    <th class="num">Narx</th>${isAdmin() ? '<th class="num hide-m">Tannarx</th>' : ""}${oneLoc() ? '<th class="num">Qoldiq</th>' : '<th class="num">Do\'kon</th><th class="num">Sklad</th>'}</tr></thead><tbody>
+    <th class="num">Narx</th>${isAdmin() ? '<th class="num hide-m">Tannarx</th>' : ""}<th class="num">${oneLoc() ? "Qoldiq" : "Qoldiq: " + locName(locs[0]).toLowerCase()}</th></tr></thead><tbody>
     ${list.map((p) => `<tr class="click" data-id="${p.id}"><td><b>${esc(p.name)}</b>${p.barcode ? `<div class="faint">${esc(p.barcode)}</div>` : ""}</td>
       <td class="hide-m muted">${esc(p.category)}</td><td class="num">${p.plu}</td><td class="num">${money(p.price)}<span class="faint">/${unitName(p.unit)}</span></td>
       ${isAdmin() ? `<td class="num hide-m muted">${money(p.cost_price)}</td>` : ""}
-      ${locs.map((l) => `<td class="num"><span class="badge ${stk(p, l) <= 0 ? "bad" : stk(p, l) <= p.min_stock ? "warn" : "ok"}" ${state.loc === l ? "" : 'style="opacity:.65"'}>${qty(stk(p, l), p.unit)}</span></td>`).join("")}</tr>`).join("")}</tbody></table>`;
+      ${locs.map((l) => `<td class="num"><span class="badge ${stk(p, l) <= 0 ? "bad" : stk(p, l) <= p.min_stock ? "warn" : "ok"}">${qty(stk(p, l), p.unit)}</span></td>`).join("")}</tr>`).join("")}</tbody></table>`;
   $$("tr[data-id]", box).forEach((tr) => (tr.onclick = () => openProduct(Number(tr.dataset.id))));
 }
 
@@ -63,7 +63,7 @@ async function openProduct(id) {
   const moves = await api(`/api/stock/moves?product_id=${id}&date_from=2000-01-01&limit=200`);
   const body = h(`<div class="stack">
     <div class="grid g4">
-      <div class="card stat"><div class="lbl">${oneLoc() ? "Qoldiq" : "Qoldiq: do'kon / sklad"}</div><div class="val" style="font-size:1.25rem">${oneLoc() ? qty(stk(p, oneLoc()), p.unit) : `${qty(p.stock, p.unit)} <span class="faint">/</span> ${qty(p.wh_stock || 0, p.unit)}`}</div><div class="sub">minimal ${qty(p.min_stock, p.unit)}</div></div>
+      ${(oneLoc() ? [oneLoc()] : ["shop", "sklad"]).map((l) => `<div class="card stat"><div class="lbl">${oneLoc() ? "Qoldiq" : locName(l) + "da"}</div><div class="val" style="font-size:1.25rem">${qty(stk(p, l), p.unit)}</div><div class="sub">minimal ${qty(p.min_stock, p.unit)}</div></div>`).join("")}
       <div class="card stat"><div class="lbl">Sotish narxi</div><div class="val">${money(p.price)}</div><div class="sub">1 ${unitName(p.unit)}</div></div>
       ${isAdmin() ? `<div class="card stat"><div class="lbl">Tannarx</div><div class="val">${money(p.cost_price)}</div><div class="sub">ustama ${p.cost_price ? Math.round(((p.price - p.cost_price) / p.cost_price) * 100) : 0}%</div></div>
       <div class="card stat"><div class="lbl">Ombordagi qiymati</div><div class="val" style="font-size:1.2rem">${som(Math.max(0, oneLoc() ? stk(p, oneLoc()) : stk(p, "shop") + stk(p, "sklad")) * p.cost_price)}</div></div>` : ""}
@@ -286,6 +286,7 @@ export async function produceDialog(out, done) {
     <div class="field"><label>Nimadan tayyorlandi (xom ashyo)</label><div class="stack" id="ins"></div>
       <div><button type="button" class="btn sm" id="addin">${icon("plus")} Xom ashyo qo'shish</button></div></div>
     <div class="card pad" style="box-shadow:none;background:var(--surface-2)" id="calc"></div>
+    <div class="field"><label>1 <span id="cu">kg</span> tannarxi (xom ashyodan hisoblandi, o'zgartirish mumkin)</label><input class="input" name="uc" inputmode="numeric"></div>
     <div class="field"><label>Izoh (ixtiyoriy)</label><input class="input" name="note" placeholder="Masalan: katlet 30 dona"></div></form>`);
   const m = modal({ title: `Tayyorlash — ${locName(loc)}`, body, size: "wide",
     foot: `<button class="btn" data-c>Bekor</button><button class="btn primary" data-ok>${icon("check")} Saqlash</button>` });
@@ -308,9 +309,15 @@ export async function produceDialog(out, done) {
     const o = byId(body.out.value);
     $("#ou", body).textContent = unitName(o.unit);
     const cost = rows().reduce((s, x) => s + x.q * x.p.cost_price, 0), oq = parseNum(body.oq.value);
+    $("#cu", body).textContent = unitName(o.unit);
+    if (!ucTyped) body.uc.value = oq > 0 ? String(Math.round(cost / oq)) : "";
+    const uc = parseNum(body.uc.value);
     $("#calc", body).innerHTML = `Xom ashyo qiymati: <b>${som(Math.round(cost))}</b>` +
-      (oq > 0 ? ` · 1 ${unitName(o.unit)} ${esc(o.name)} tannarxi: <b>${som(Math.round(cost / oq))}</b> · sotish narxi: <b>${som(o.price)}</b>` : "");
+      (oq > 0 ? ` · 1 ${unitName(o.unit)} ${esc(o.name)} tannarxi: <b>${som(Math.round(uc || 0))}</b> · sotish narxi: <b>${som(o.price)}</b>` +
+        (o.price && uc ? ` · foyda: <b>${som(Math.round((o.price - uc) * oq))}</b>` : "") : "");
   };
+  let ucTyped = false;   // tannarx qo'lda yozilsa, avtomatik hisob uni bosib ketmaydi
+  body.uc.oninput = () => { ucTyped = body.uc.value.trim() !== ""; calc(); };
   body.out.onchange = calc;
   body.oq.oninput = calc;
   $("#addin", body).onclick = () => { $("[data-q]", addRow(products[0].id)).focus(); };
@@ -320,7 +327,8 @@ export async function produceDialog(out, done) {
     const o = byId(body.out.value), ins = rows().filter((x) => x.q > 0);
     try {
       const r = await api("/api/stock/produce", { method: "POST", body: { output_id: o.id, output_qty: parseNum(body.oq.value), location: loc,
-        inputs: ins.map((x) => ({ product_id: x.p.id, qty: x.q })), note: body.note.value } });
+        inputs: ins.map((x) => ({ product_id: x.p.id, qty: x.q })), note: body.note.value,
+        unit_cost: body.uc.value.trim() ? Math.round(parseNum(body.uc.value)) : null } });
       m.close();
       toast(`${o.name}: +${qty(parseNum(body.oq.value), o.unit)} tayyorlandi (${ins.map((x) => `${x.p.name} ${qty(x.q, x.p.unit)}`).join(", ")} olindi)`, "ok");
       done && done(r);

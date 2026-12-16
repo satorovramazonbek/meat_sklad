@@ -576,3 +576,9 @@ html.touch .stepper { display: inline-flex; }
 .more-list a.out { color: var(--bad); } .more-list a.out svg.i { color: var(--bad); } .more-list a.out::after { display: none; }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Bosh sahifa: egasi uchun do'kon / sklad kartalari */
+.loc-card { font: inherit; color: inherit; border: 1px solid var(--border); }
+.loc-card.on { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary) inset; }
+.loc-card:not(.on):hover { border-color: var(--border-strong); }
+.badge.loc-shop { background: var(--info-soft, var(--surface-2)); color: var(--info, inherit); }

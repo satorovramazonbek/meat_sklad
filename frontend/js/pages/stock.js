@@ -43,7 +43,7 @@ async function pick(kind) {
   const draw = () => {
     const s = $("#s", body).value.toLowerCase();
     $("#l", body).innerHTML = `<table class="t"><tbody>${products.filter((p) => !s || p.name.toLowerCase().includes(s) || String(p.plu) === s)
-      .map((p) => `<tr class="click" data-id="${p.id}"><td><b>${esc(p.name)}</b></td>${oneLoc() ? `<td class="num">${qty(stk(p, oneLoc()), p.unit)}</td>` : `<td class="num faint">sklad ${qty(stk(p, "sklad"), p.unit)}</td><td class="num">do'kon ${qty(stk(p, "shop"), p.unit)}</td>`}</tr>`).join("")}</tbody></table>`;
+      .map((p) => `<tr class="click" data-id="${p.id}"><td><b>${esc(p.name)}</b></td><td class="num">${locName(oneLoc() || state.loc).toLowerCase()}da ${qty(stk(p, oneLoc() || state.loc), p.unit)}</td></tr>`).join("")}</tbody></table>`;
     $$("tr[data-id]", body).forEach((tr) => (tr.onclick = () => {
       m.close();
       const p = products.find((x) => x.id === Number(tr.dataset.id));

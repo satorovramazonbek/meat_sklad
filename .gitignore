@@ -11,3 +11,4 @@ dist/
 *.db
 *.db-shm
 *.db-wal
+sync_preset*.json

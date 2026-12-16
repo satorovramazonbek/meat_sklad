@@ -28,8 +28,10 @@ docker run --rm --platform linux/amd64 -v "$PWD/$STAGE:/src" -v "$PWD/dist:/src/
     --exclude-module psycopg --exclude-module tkinter \
     --workpath build main.py
 '
-rm -f dist/GoshtSklad.exe dist/GoshtSklad.zip dist/GoshtSklad_Setup.exe
+rm -f dist/GoshtSklad.exe dist/GoshtSklad.zip dist/GoshtSklad_Setup.exe dist/GoshtSklad/sync_preset.json
 (cd dist && zip -qr -9 GoshtSklad.zip GoshtSklad)
+# PRESET_FILE=/yo'l/sync_preset.json  -> server ulanishi ichiga joylangan o'rnatuvchi (faqat do'kon uchun, GitHub'ga emas)
+if [ -n "${PRESET_FILE:-}" ]; then cp "$PRESET_FILE" dist/GoshtSklad/sync_preset.json; fi
 
 # O'rnatuvchi (NSIS, Linux konteynerda)
 if ! docker image inspect gosht-nsis >/dev/null 2>&1; then
@@ -38,3 +40,9 @@ if ! docker image inspect gosht-nsis >/dev/null 2>&1; then
 fi
 docker run --rm -v "$PWD:/src" gosht-nsis makensis -V2 -DROOT=/src -DVERSION="$VERSION" /src/tools/installer.nsi
 ls -lh dist/GoshtSklad_Setup.exe dist/GoshtSklad.zip
+if [ -n "${PRESET_FILE:-}" ]; then
+  rm -f dist/GoshtSklad/sync_preset.json
+  mv dist/GoshtSklad_Setup.exe dist/GoshtSklad_Setup_ulangan.exe && ls -lh dist/GoshtSklad_Setup_ulangan.exe
+  # oddiy (kalitsiz) o'rnatuvchi ham
+  docker run --rm -v "$PWD:/src" gosht-nsis makensis -V2 -DROOT=/src -DVERSION="$VERSION" /src/tools/installer.nsi
+fi
