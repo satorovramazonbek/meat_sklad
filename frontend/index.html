@@ -14,12 +14,24 @@
   </script>
   <script>
     // Telegram skripti FAQAT Telegram ichida (/tg) va asinxron yuklanadi — internet bo'lmasa ham dastur qotmaydi.
+    var bootErr = "";
+    window.addEventListener("error", function (e) { bootErr = bootErr || (e.message || "") + (e.filename ? " (" + e.filename.split("/").pop() + ")" : ""); });
+    window.addEventListener("unhandledrejection", function (e) { bootErr = bootErr || String(e.reason && e.reason.message || e.reason); });
+    function fail() {
+      var r = document.getElementById("root"); if (!r || r.children.length) return;
+      r.innerHTML = '<div style="padding:32px 20px;font:16px system-ui;text-align:center;color:#333"><b>Dastur ochilmadi</b>' +
+        '<p style="color:#777;font-size:14px">' + (bootErr || "Internetni tekshiring") + '</p>' +
+        '<button onclick="location.replace(location.pathname + \'?r=\' + Date.now() + location.hash)" style="padding:12px 22px;font-size:16px;border-radius:10px;border:0;background:#9b3f37;color:#fff">Qayta yuklash</button></div>';
+    }
     (function () {
       var started = false;
       function go() {
         if (started) return; started = true;
         if (document.readyState === "loading") return document.addEventListener("DOMContentLoaded", function () { started = false; go(); });
-        var s = document.createElement("script"); s.type = "module"; s.src = "/static/js/app.js"; document.head.appendChild(s);
+        var s = document.createElement("script"); s.type = "module"; s.src = "/static/js/app.js";
+        s.onerror = fail; document.head.appendChild(s);
+        // 10 soniyada ham dastur chizilmasa — oq ekran o'rniga tushuntirish va "Qayta yuklash"
+        setTimeout(function () { var r = document.getElementById("root"); if (r && !r.children.length) fail(); }, 10000);
       }
       var tg = /^\/tg/.test(location.pathname) || /tgWebApp/.test(location.hash + location.search);
       if (!tg) return go();
