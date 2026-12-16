@@ -240,10 +240,20 @@ export const THEMES = [
 export function applyTheme(id) {
   document.documentElement.dataset.theme = id || "light";
   localStorage.setItem("theme", id || "light");
+  const css = getComputedStyle(document.documentElement);
+  const bg = css.getPropertyValue("--bg").trim(), surface = css.getPropertyValue("--surface").trim();
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = getComputedStyle(document.documentElement).getPropertyValue("--surface").trim();
+  if (meta) meta.content = bg;
+  // Telegram'ning sarlavha va pastki qismi ham ilova rangida bo'lsin (eski Telegram versiyalarida bu funksiyalar yo'q)
+  const tg = isTelegram && window.Telegram.WebApp;
+  if (tg) {
+    try { tg.setHeaderColor && tg.setHeaderColor(bg); } catch {}
+    try { tg.setBackgroundColor && tg.setBackgroundColor(bg); } catch {}
+    try { tg.setBottomBarColor && tg.setBottomBarColor(surface); } catch {}
+  }
 }
 export async function setTheme(id) {
+  localStorage.setItem("themeChosen", "1");
   applyTheme(id);
   if (state.user) { state.user.theme = id; api("/api/auth/theme", { method: "PUT", body: { theme: id } }).catch(() => {}); }
 }

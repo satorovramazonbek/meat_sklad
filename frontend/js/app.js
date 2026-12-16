@@ -19,12 +19,20 @@ const MOBILE_NAV = () => state.readOnly ? ["dashboard", "sales", "customers", "p
 
 let current = null;
 
+// Telegram ichida: foydalanuvchi mavzuni o'zi tanlamagan bo'lsa, Telegram'ning yorug'/qorong'i rejimiga moslashadi
+function tgTheme(id) {
+  if (!isTelegram || localStorage.getItem("themeChosen") === "1") return id;
+  if (id && id !== "light") return id;
+  return window.Telegram.WebApp.colorScheme === "dark" ? "dark" : "light";
+}
+
 async function boot() {
   const tg = isTelegram ? window.Telegram.WebApp : null;
   if (tg) {
     tg.ready(); tg.expand();
     // Ro'yxatni pastga/tepaga surganda Telegram oynani yig'ib-yoymasin (pastki menyu sakramasin)
     try { tg.disableVerticalSwipes ? tg.disableVerticalSwipes() : (tg.isVerticalSwipesEnabled = false); } catch {}
+    tg.onEvent && tg.onEvent("themeChanged", () => { if (state.user) applyTheme(tgTheme(state.user.theme)); });
   }
   const root = $("#root");
   try {
@@ -50,7 +58,7 @@ async function boot() {
     if (state.user.location) setLoc(state.user.location);
     if (shopOnly()) setLoc("shop");
     state.settings = await api("/api/settings");
-    applyTheme(state.user.theme || localStorage.getItem("theme"));
+    applyTheme(tgTheme(state.user.theme || localStorage.getItem("theme")));
     await waitDesktop;
     renderShell(root);
   } catch (e) {
@@ -174,9 +182,10 @@ function showMore() {
   $("#title").textContent = "Bo'limlar";
   $$(".bottom-nav a").forEach((a) => a.classList.toggle("active", a.dataset.page === "more"));
   el.className = "content";
-  el.innerHTML = `<div class="card"><nav class="nav" style="padding:8px">${Object.entries(PAGES).filter(([k]) => allowed(k))
-    .map(([k, p]) => `<a href="#/${k}">${icon(p.icon)}<span>${p.title}</span></a>`).join("")}
-    <a href="javascript:void 0" id="lo2">${icon("logout")}<span>Chiqish</span></a></nav></div>`;
+  el.innerHTML = `<div class="card"><nav class="more-list">${Object.entries(PAGES).filter(([k]) => allowed(k))
+    .map(([k, p]) => `<a href="#/${k}">${icon(p.icon)}<span>${p.title}</span></a>`).join("")}</nav></div>
+    <div class="card mt"><nav class="more-list"><a href="javascript:void 0" id="lo2" class="out">${icon("logout")}<span>Chiqish</span></a></nav></div>
+    <p class="faint" style="text-align:center;font-size:.8rem;margin:16px 0 0">Go'sht Sklad · versiya ${esc(state.version || "")}</p>`;
   $("#lo2").onclick = logout;
 }
 
