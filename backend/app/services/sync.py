@@ -25,30 +25,45 @@ _lock = threading.Lock()
 _started = False
 
 
-def _preset() -> dict:
-    """O'rnatuvchiga oldindan joylangan ulanish (exe yonidagi sync_preset.json): faqat birinchi ochilishda
-    sync.json yo'q bo'lsa ishlatiladi — do'konda hech narsa kiritmasdan sinxron o'zi boshlanadi."""
+def _preset_path():
     import sys
-    if not getattr(sys, "frozen", False):
-        return {}
+    return Path(sys.executable).parent / "sync_preset.json" if getattr(sys, "frozen", False) else None
+
+
+def enroll_from_preset() -> bool:
+    """O'rnatuvchidagi bir martalik kod (exe yonidagi sync_preset.json): serverdan kalitni oladi, keyin faylni o'chiradi.
+    Kod serverda bir marta ishlaydi — fayl yoki o'rnatuvchi nusxalansa ham, kalit qayta olinmaydi."""
+    p = _preset_path()
+    if not p or not p.exists():
+        return False
     try:
-        d = json.loads((Path(sys.executable).parent / "sync_preset.json").read_text(encoding="utf-8"))
-        return {"url": str(d.get("url", "")).strip().rstrip("/"), "key": str(d.get("key", "")).strip()} if d.get("key") else {}
+        d = json.loads(p.read_text(encoding="utf-8"))
     except Exception:
-        return {}
+        d = {}
+    url, code = str(d.get("url") or DEFAULT_URL).strip().rstrip("/"), str(d.get("code") or "").strip()
+    c = load()
+    if c["key"] or not code:      # allaqachon ulangan yoki kod yo'q — fayl kerak emas
+        p.unlink(missing_ok=True)
+        return False
+    req = urllib.request.Request(url + "/api/sync/enroll", data=json.dumps({"code": code}).encode(), method="POST",
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            got = json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        if e.code in (403, 404, 410):   # kod o'lik — boshqa urinish foydasiz
+            p.unlink(missing_ok=True)
+        return False
+    except Exception:
+        return False                    # internet yo'q — keyinroq yana urinadi
+    if not got.get("key"):
+        return False
+    update(url=(got.get("url") or url), key=got["key"])
+    p.unlink(missing_ok=True)
+    return True
 
 
 def load() -> dict:
-    if not CONF.exists():
-        p = _preset()
-        if p:
-            c = {**DEFAULT, **p}
-            c["url"] = c["url"] or DEFAULT_URL
-            try:
-                _save(c)
-            except Exception:
-                pass
-            return c
     try:
         c = {**DEFAULT, **json.loads(CONF.read_text(encoding="utf-8"))}
     except Exception:
@@ -195,6 +210,10 @@ def _due(c: dict) -> bool:
 def _loop():
     time.sleep(15)
     while True:
+        try:
+            enroll_from_preset()
+        except Exception:
+            pass
         try:
             if _due(load()):
                 sync_now()

@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from ..config import APP_MODE, SYNC_KEY, WEBAPP_URL
 from ..db import get_db
 from ..security import admin_only
-from ..services import replica, sync
+from ..services import enroll, replica, sync
 
 router = APIRouter(prefix="/api/sync", tags=["sync"])
 MAX_BODY = 300 * 1024 * 1024
@@ -122,3 +122,19 @@ def pull(request: Request, since: int = 0, db: Session = Depends(get_db)):
     if "gzip" in request.headers.get("Accept-Encoding", "") and len(data) > 1024:
         return Response(gzip.compress(data), media_type="application/json", headers={"Content-Encoding": "gzip"})
     return Response(data, media_type="application/json")
+
+
+class EnrollIn(BaseModel):
+    code: str
+
+
+@router.post("/enroll")
+def enroll_pc(data: EnrollIn):
+    """Do'kon kompyuteri bir martalik kodni beradi — server bir marta kalitni qaytaradi, kod o'ladi."""
+    if APP_MODE != "server" or not SYNC_KEY:
+        raise HTTPException(404, "Bu server sinxronlashni qabul qilmaydi")
+    if not enroll.redeem(data.code):
+        time.sleep(1)
+        raise HTTPException(410, "Ulanish kodi noto'g'ri, muddati o'tgan yoki allaqachon ishlatilgan")
+    return {"key": SYNC_KEY, "url": WEBAPP_URL}
+

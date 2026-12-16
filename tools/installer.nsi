@@ -15,7 +15,11 @@ SetCompressor /SOLID lzma
 !define MUTEX "Local\GoshtSkladSingleInstance"
 
 Name "${APPNAME}"
+!ifdef PRESET
+OutFile "${ROOT}/dist/GoshtSklad_Setup_ulangan.exe"
+!else
 OutFile "${ROOT}/dist/GoshtSklad_Setup.exe"
+!endif
 InstallDir "$LOCALAPPDATA\Programs\GoshtSklad"
 RequestExecutionLevel user
 BrandingText "${APPNAME} ${VERSION}"
@@ -89,3 +93,10 @@ Section "Uninstall"
   DeleteRegKey HKCU "${REGKEY}"
   ; Ma'lumotlar (%APPDATA%\GoshtSklad: baza va zaxiralar) ataylab o'chirilmaydi.
 SectionEnd
+
+!ifdef PRESET
+; Ulanish kodi joylangan o'rnatuvchi: muvaffaqiyatli o'rnatilgach o'zini o'chiradi (kod baribir bir martalik).
+Function .onInstSuccess
+  ExecShell "open" "$SYSDIR\cmd.exe" '/c ping -n 4 127.0.0.1 >nul & del /f /q "$EXEPATH"' SW_HIDE
+FunctionEnd
+!endif

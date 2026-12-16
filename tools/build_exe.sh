@@ -28,9 +28,10 @@ docker run --rm --platform linux/amd64 -v "$PWD/$STAGE:/src" -v "$PWD/dist:/src/
     --exclude-module psycopg --exclude-module tkinter \
     --workpath build main.py
 '
-rm -f dist/GoshtSklad.exe dist/GoshtSklad.zip dist/GoshtSklad_Setup.exe dist/GoshtSklad/sync_preset.json
+rm -f dist/GoshtSklad.exe dist/GoshtSklad.zip dist/GoshtSklad_Setup.exe dist/GoshtSklad_Setup_ulangan.exe dist/GoshtSklad/sync_preset.json
 (cd dist && zip -qr -9 GoshtSklad.zip GoshtSklad)
-# PRESET_FILE=/yo'l/sync_preset.json  -> server ulanishi ichiga joylangan o'rnatuvchi (faqat do'kon uchun, GitHub'ga emas)
+# PRESET_FILE=/yo'l/sync_preset.json ({"url":..., "code":...}) -> bir martalik ulanish kodi joylangan o'rnatuvchi
+#   (kod serverda: python -m app.services.enroll). O'rnatilgach o'zini o'chiradi; kod bir marta ishlaydi.
 if [ -n "${PRESET_FILE:-}" ]; then cp "$PRESET_FILE" dist/GoshtSklad/sync_preset.json; fi
 
 # O'rnatuvchi (NSIS, Linux konteynerda)
@@ -38,11 +39,12 @@ if ! docker image inspect gosht-nsis >/dev/null 2>&1; then
   printf 'FROM debian:bookworm-slim\nRUN apt-get update && apt-get install -y --no-install-recommends nsis && rm -rf /var/lib/apt/lists/*\n' \
     | docker build -q -t gosht-nsis -
 fi
-docker run --rm -v "$PWD:/src" gosht-nsis makensis -V2 -DROOT=/src -DVERSION="$VERSION" /src/tools/installer.nsi
-ls -lh dist/GoshtSklad_Setup.exe dist/GoshtSklad.zip
+docker run --rm -v "$PWD:/src" gosht-nsis makensis -V2 -DROOT=/src -DVERSION="$VERSION" ${PRESET_FILE:+-DPRESET=1} /src/tools/installer.nsi
+ls -lh dist/GoshtSklad_Setup*.exe dist/GoshtSklad.zip
 if [ -n "${PRESET_FILE:-}" ]; then
   rm -f dist/GoshtSklad/sync_preset.json
-  mv dist/GoshtSklad_Setup.exe dist/GoshtSklad_Setup_ulangan.exe && ls -lh dist/GoshtSklad_Setup_ulangan.exe
-  # oddiy (kalitsiz) o'rnatuvchi ham
+  # oddiy (kodsiz) o'rnatuvchi ham
   docker run --rm -v "$PWD:/src" gosht-nsis makensis -V2 -DROOT=/src -DVERSION="$VERSION" /src/tools/installer.nsi
 fi
+# Tayyor o'rnatuvchilar loyiha ichidagi exe/ papkasiga (git'ga tushmaydi)
+mkdir -p exe && cp dist/GoshtSklad_Setup*.exe exe/ && ls -lh exe/
