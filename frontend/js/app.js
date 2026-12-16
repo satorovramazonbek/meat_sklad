@@ -4,18 +4,26 @@ const openService = (...a) => import("./pages/settings.js").then((m) => m.openSe
 import { initTouch } from "./touch.js";
 initTouch();
 
+// short — pastki menyudagi qisqa nom
 const PAGES = {
-  pos: { title: "Kassa", icon: "cart", kbd: "F2", write: true, loc: true, load: () => import("./pages/pos.js") },
-  dashboard: { title: "Bosh sahifa", icon: "home", loc: true, load: () => import("./pages/dashboard.js") },
-  products: { title: "Tovarlar", icon: "box", loc: true, load: () => import("./pages/products.js") },
-  stock: { title: "Kirim, chiqim, ko'chirish", icon: "in", staff: true, write: true, loc: true, load: () => import("./pages/stock.js") },
-  labels: { title: "Yorliq / shtrix-kod", icon: "barcode", write: true, load: () => import("./pages/labels.js") },
-  sales: { title: "Sotuvlar", icon: "receipt", loc: true, load: () => import("./pages/sales.js") },
-  customers: { title: "Xaridorlar va qarzlar", icon: "users", load: () => import("./pages/customers.js") },
-  reports: { title: "Hisobotlar", icon: "chart", loc: true, admin: true, load: () => import("./pages/reports.js") },
-  settings: { title: "Sozlamalar", icon: "gear", load: () => import("./pages/settings.js") },
+  dashboard: { title: "Bosh sahifa", short: "Bosh", icon: "home", loc: true, load: () => import("./pages/dashboard.js") },
+  reports: { title: "Statistika", short: "Statistika", icon: "chart", loc: true, admin: true, load: () => import("./pages/reports.js") },
+  pos: { title: "Kassa", short: "Kassa", icon: "cart", kbd: "F2", write: true, loc: true, load: () => import("./pages/pos.js") },
+  sales: { title: "Sotuvlar", short: "Sotuvlar", icon: "receipt", loc: true, load: () => import("./pages/sales.js") },
+  products: { title: "Tovarlar", short: "Tovarlar", icon: "box", loc: true, load: () => import("./pages/products.js") },
+  stock: { title: "Kirim, chiqim, ko'chirish", short: "Kirim", icon: "in", staff: true, write: true, loc: true, load: () => import("./pages/stock.js") },
+  customers: { title: "Xaridorlar va qarzlar", short: "Xaridorlar", icon: "users", load: () => import("./pages/customers.js") },
+  labels: { title: "Yorliq / shtrix-kod", short: "Yorliq", icon: "barcode", write: true, load: () => import("./pages/labels.js") },
+  settings: { title: "Sozlamalar", short: "Sozlamalar", icon: "gear", load: () => import("./pages/settings.js") },
 };
-const MOBILE_NAV = () => state.readOnly ? ["dashboard", "sales", "customers", "products", "more"] : ["dashboard", "pos", "customers", "products", "more"];
+// Pastki menyu rolga qarab: 4 ta asosiy bo'lim + «Menyu» (faqat pastda YO'Q bo'limlar — takror yo'q)
+const MOBILE_NAV = () => {
+  const r = state.user.role;
+  const main = r === "admin" ? ["dashboard", "reports", "sales", "products"]
+    : r === "manager" ? ["dashboard", "pos", "stock", "products"]
+    : ["pos", "sales", "customers", "products"];
+  return main.filter(allowed).concat("more");
+};
 
 let current = null;
 
@@ -122,8 +130,8 @@ function renderShell(root) {
   const nav = Object.entries(PAGES).filter(([k]) => allowed(k))
     .map(([k, p]) => `<a href="#/${k}" data-page="${k}">${icon(p.icon)}<span>${p.title}</span>${p.kbd ? `<span class="kbd">${p.kbd}</span>` : ""}</a>`).join("");
   const mob = MOBILE_NAV().map((k) => k === "more"
-    ? `<a href="#/more" data-page="more">${icon("menu")}<span>Ko'proq</span></a>`
-    : `<a href="#/${k}" data-page="${k}">${icon(PAGES[k].icon)}<span>${PAGES[k].title.split(" ")[0]}</span></a>`).join("");
+    ? `<a href="#/more" data-page="more">${icon("menu")}<span>Menyu</span></a>`
+    : `<a href="#/${k}" data-page="${k}">${icon(PAGES[k].icon)}<span>${PAGES[k].short}</span></a>`).join("");
   root.innerHTML = `<div class="app ${localStorage.getItem("collapsed") === "1" ? "collapsed" : ""}">
     <aside class="sidebar">${brand()}<nav class="nav">${nav}</nav>
       <div class="side-foot nav">
@@ -161,7 +169,7 @@ function renderShell(root) {
 async function route() {
   let key = location.hash.replace(/^#\/?/, "").split("?")[0];
   if (key === "more") return showMore();
-  if (!allowed(key)) key = isTelegram || isAdmin() || state.readOnly ? "dashboard" : "pos";
+  if (!allowed(key)) key = isTelegram || isAdmin() || state.user.role === "manager" ? "dashboard" : "pos";
   const p = PAGES[key];
   $$(".nav a, .bottom-nav a").forEach((a) => a.classList.toggle("active", a.dataset.page === key));
   $("#title").textContent = p.title;
@@ -182,11 +190,17 @@ async function route() {
 
 function showMore() {
   const el = $("#page");
-  $("#title").textContent = "Bo'limlar";
+  $("#title").textContent = "Menyu";
+  $("#locsw").style.display = "none";
+  $("#tb-actions").innerHTML = "";
   $$(".bottom-nav a").forEach((a) => a.classList.toggle("active", a.dataset.page === "more"));
   el.className = "content";
-  el.innerHTML = `<div class="card"><nav class="more-list">${Object.entries(PAGES).filter(([k]) => allowed(k))
-    .map(([k, p]) => `<a href="#/${k}">${icon(p.icon)}<span>${p.title}</span></a>`).join("")}</nav></div>
+  const inBar = MOBILE_NAV();   // pastki menyuda bor bo'limlar bu yerda takrorlanmaydi
+  const rest = Object.entries(PAGES).filter(([k]) => allowed(k) && !inBar.includes(k));
+  const who = state.user.full_name || state.user.username;
+  el.innerHTML = `<div class="card pad row nowrap me-card"><span class="ic-av">${esc((who[0] || "?").toUpperCase())}</span>
+      <div><b>${esc(who)}</b><div class="muted">${{ admin: "Egasi (CEO)", manager: "Menejer", seller: "Sotuvchi" }[state.user.role] || ""}${state.user.location ? " · " + LOCS[state.user.location] : ""}</div></div></div>
+    ${rest.length ? `<div class="card mt"><nav class="more-list">${rest.map(([k, p]) => `<a href="#/${k}">${icon(p.icon)}<span>${p.title}</span></a>`).join("")}</nav></div>` : ""}
     <div class="card mt"><nav class="more-list"><a href="javascript:void 0" id="lo2" class="out">${icon("logout")}<span>Chiqish</span></a></nav></div>
     <p class="faint" style="text-align:center;font-size:.8rem;margin:16px 0 0">Go'sht Sklad · versiya ${esc(state.version || "")}</p>`;
   $("#lo2").onclick = logout;

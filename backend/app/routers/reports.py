@@ -2,7 +2,7 @@ import io
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -110,6 +110,191 @@ def summary(date_from: str | None = None, date_to: str | None = None, location: 
     return {"summary": _summary(db, d1, d2, loc), "by_product": _by_product(db, d1, d2, loc),
             "by_day": _by_day(db, d1, d2, loc), "by_user": _by_user(db, d1, d2, loc),
             "total_debt": _total_debt(db)}
+
+
+# ---------------- CEO: umumiy holat va statistika ----------------
+def _pct(a, b):
+    """O'zgarish foizi: oldingi davr 0 bo'lsa — None (taqqoslab bo'lmaydi)."""
+    return None if not b else round((a - b) * 100 / b, 1)
+
+
+def _stk_fn(loc: str):
+    if loc == "sklad":
+        return lambda p: float(p.wh_stock or 0)
+    if loc == "shop":
+        return lambda p: float(p.stock or 0)
+    return lambda p: float(p.stock or 0) + float(p.wh_stock or 0)
+
+
+def _bucket_key(d: date, group: str) -> str:
+    if group == "week":
+        return (d - timedelta(days=d.weekday())).isoformat()
+    if group == "month":
+        return d.isoformat()[:7]
+    return d.isoformat()
+
+
+def _buckets(d1: date, d2: date, group: str) -> list[str]:
+    """[d1, d2) oralig'idagi barcha bo'laklar (bo'shlari ham — grafik uzilmasin)."""
+    keys, cur = [], d1
+    while cur < d2:
+        k = _bucket_key(cur, group)
+        if not keys or keys[-1] != k:
+            keys.append(k)
+        cur += timedelta(days=1)
+    return keys
+
+
+def _series(db: Session, d1: datetime, d2: datetime, loc: str, group: str, product_id: int | None = None) -> list[dict]:
+    out = {k: {"key": k, "total": 0, "count": 0, "qty": 0.0} for k in _buckets(d1.date(), d2.date(), group)}
+    if product_id:
+        q = (select(Sale.created_at, SaleItem.total, SaleItem.qty).join(Sale)
+             .where(SaleItem.product_id == product_id, Sale.created_at >= d1, Sale.created_at < d2, Sale.status == "done", *_lw(loc)))
+        for at, tot, qn in db.execute(q):
+            b = out.get(_bucket_key(at.date(), group))
+            if b:
+                b["total"] += int(tot or 0); b["qty"] += float(qn or 0); b["count"] += 1
+    else:
+        q = select(Sale.created_at, Sale.total).where(Sale.created_at >= d1, Sale.created_at < d2, Sale.status == "done", *_lw(loc))
+        for at, tot in db.execute(q):
+            b = out.get(_bucket_key(at.date(), group))
+            if b:
+                b["total"] += int(tot or 0); b["count"] += 1
+    rows = list(out.values())
+    for r in rows:
+        r["qty"] = round(r["qty"], 3)
+    return rows
+
+
+def _growth(rows: list[dict]):
+    """Joriy bo'lak (kun/hafta/oy) oldingisiga nisbatan necha foiz."""
+    return _pct(rows[-1]["total"], rows[-2]["total"]) if len(rows) >= 2 else None
+
+
+def _period(db, d1, d2, p1, p2, loc) -> dict:
+    cur, prev = _summary(db, d1, d2, loc), _summary(db, p1, p2, loc)
+    keys = ("revenue", "count", "avg_check", "profit", "kg_sold", "cash", "card", "debt")
+    return {**{k: cur[k] for k in keys}, "prev": {k: prev[k] for k in keys},
+            "change": {k: _pct(cur[k], prev[k]) for k in ("revenue", "count", "avg_check", "profit")}}
+
+
+def _sold_qty(db: Session, d1, d2, loc: str) -> dict[int, float]:
+    rows = db.execute(select(SaleItem.product_id, func.sum(SaleItem.qty)).join(Sale)
+                      .where(Sale.created_at >= d1, Sale.created_at < d2, Sale.status == "done", *_lw(loc))
+                      .group_by(SaleItem.product_id)).all()
+    return {pid: float(q or 0) for pid, q in rows}
+
+
+def _stock_rows(db: Session, loc: str, sold: dict, days: int) -> list[dict]:
+    """Har tovar: qoldiq, sotuv tezligi (kuniga), necha kunga yetadi va holati."""
+    stk = _stk_fn(loc)
+    out = []
+    for p in db.scalars(select(Product).where(Product.is_active).order_by(Product.name)):
+        s, v = stk(p), sold.get(p.id, 0.0) / max(days, 1)
+        left = round(s / v, 1) if v > 0 and s > 0 else None
+        if s <= 0:
+            st = "out"
+        elif s <= float(p.min_stock or 0):
+            st = "low"
+        elif left is not None and left < 7:
+            st = "fast"            # tez sotilyapti — zaxira bir haftaga yetmaydi
+        else:
+            st = "ok"
+        out.append({"id": p.id, "name": p.name, "unit": p.unit, "stock": round(s, 3), "min_stock": float(p.min_stock or 0),
+                    "sold": round(sold.get(p.id, 0.0), 3), "velocity": round(v, 3), "days_left": left, "status": st,
+                    "value": int(max(s, 0) * p.cost_price)})
+    return out
+
+
+@router.get("/overview")
+def overview(location: str = "", db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """CEO bosh sahifasi: bugun/kecha/hafta/oy (oldingi davrga nisbatan), TOP tovarlar, ombor, dinamika."""
+    loc = user_loc(user, location)
+    if loc:
+        loc_check(loc)
+    today = date.today()
+    D = lambda d: datetime.combine(d, time.min)
+    t1, t2 = D(today), D(today + timedelta(days=1))
+    ws, ms = today - timedelta(days=today.weekday()), today.replace(day=1)
+    pms = (ms - timedelta(days=1)).replace(day=1)
+    elapsed = today - ms                                        # oy: oldingi oyning shuncha kuni bilan solishtiriladi
+    pme = min(pms + elapsed + timedelta(days=1), ms)
+    periods = {
+        "today": _period(db, t1, t2, t1 - timedelta(days=1), t1, loc),
+        "yesterday": _period(db, t1 - timedelta(days=1), t1, t1 - timedelta(days=2), t1 - timedelta(days=1), loc),
+        "week": _period(db, D(ws), t2, D(ws) - timedelta(days=7), t2 - timedelta(days=7), loc),
+        "month": _period(db, D(ms), t2, D(pms), D(pme), loc),
+    }
+    is_admin = user.role == "admin"
+    if not is_admin:
+        for v in periods.values():
+            v.pop("profit", None); v["prev"].pop("profit", None); v["change"].pop("profit", None)
+    t30 = t2 - timedelta(days=30)
+    top = _by_product(db, t30, t2, loc)[:10]
+    tot = sum(x["total"] for x in top) or 1
+    for i, x in enumerate(top, 1):
+        x.update(rank=i, velocity=round(x["qty"] / 30, 3), share=round(x["total"] * 100 / tot, 1))
+        if not is_admin:
+            x.pop("profit", None)
+    stock = _stock_rows(db, loc, _sold_qty(db, t2 - timedelta(days=14), t2, loc), 14)
+    daily = _series(db, t2 - timedelta(days=30), t2, loc, "day")
+    weekly = _series(db, D(ws) - timedelta(weeks=11), t2, loc, "week")
+    m0 = date(ms.year - (1 if ms.month <= 11 else 0), (ms.month - 12) % 12 + 1, 1)   # 11 oy oldingi oyning 1-kuni
+    monthly = _series(db, D(m0), t2, loc, "month")
+    return {
+        "location": loc, "periods": periods, "top": top,
+        "stock": {"products": len(stock), "kg": round(sum(x["stock"] for x in stock if x["unit"] == "kg" and x["stock"] > 0), 3),
+                  "pcs": round(sum(x["stock"] for x in stock if x["unit"] != "kg" and x["stock"] > 0), 3),
+                  "value": sum(x["value"] for x in stock) if is_admin else None,
+                  "out": [x for x in stock if x["status"] == "out"][:20],
+                  "low": [x for x in stock if x["status"] == "low"][:20],
+                  "fast": sorted([x for x in stock if x["status"] == "fast"], key=lambda x: x["days_left"])[:20],
+                  "out_count": sum(x["status"] == "out" for x in stock), "low_count": sum(x["status"] == "low" for x in stock),
+                  "fast_count": sum(x["status"] == "fast" for x in stock)},
+        "charts": {"day": {"rows": daily, "growth": _growth(daily)}, "week": {"rows": weekly, "growth": _growth(weekly)},
+                   "month": {"rows": monthly, "growth": _growth(monthly)}},
+        "total_debt": _total_debt(db),
+    }
+
+
+@router.get("/stats")
+def stats(date_from: str | None = None, date_to: str | None = None, location: str = "", group: str = "",
+          product_id: int | None = None, db: Session = Depends(get_db), _=Depends(admin_only)):
+    """Statistika sahifasi: tanlangan oraliq bo'yicha hammasi (oldingi teng davr bilan solishtirib)."""
+    loc = location
+    if loc:
+        loc_check(loc)
+    d1, d2 = period(date_from, date_to, 29)
+    if d2 <= d1:
+        raise HTTPException(400, "Sana oralig'i noto'g'ri")
+    days = (d2 - d1).days
+    group = group if group in ("day", "week", "month") else ("day" if days <= 31 else "week" if days <= 180 else "month")
+    p1 = d1 - timedelta(days=days)
+    cur, prev = _summary(db, d1, d2, loc), _summary(db, p1, d1, loc)
+    by_prod = _by_product(db, d1, d2, loc)
+    tot = sum(x["total"] for x in by_prod) or 1
+    prev_rank = {x["product_id"]: i for i, x in enumerate(_by_product(db, p1, d1, loc), 1)}
+    for i, x in enumerate(by_prod, 1):
+        x.update(rank=i, prev_rank=prev_rank.get(x["product_id"]), velocity=round(x["qty"] / days, 3),
+                 share=round(x["total"] * 100 / tot, 1))
+    sold = {x["product_id"]: x for x in by_prod}
+    actives = list(db.scalars(select(Product).where(Product.is_active)))
+    least = sorted(({"product_id": p.id, "name": p.name, "unit": p.unit, "qty": sold[p.id]["qty"] if p.id in sold else 0.0,
+                     "total": sold[p.id]["total"] if p.id in sold else 0} for p in actives), key=lambda x: (x["total"], x["qty"]))[:10]
+    series = _series(db, d1, d2, loc, group)
+    out = {"from": d1.date().isoformat(), "to": (d2 - timedelta(days=1)).isoformat(), "days": days, "group": group,
+           "summary": cur, "prev": prev,
+           "change": {k: _pct(cur[k], prev[k]) for k in ("revenue", "count", "avg_check", "profit", "kg_sold")},
+           "series": series, "growth": _growth(series),
+           "top": by_prod[:10], "least": least, "by_product": by_prod,
+           "stock": _stock_rows(db, loc, {k: v["qty"] for k, v in sold.items()}, days),
+           "by_user": _by_user(db, d1, d2, loc), "by_day": _by_day(db, d1, d2, loc), "total_debt": _total_debt(db)}
+    if product_id:
+        p = db.get(Product, product_id)
+        if not p:
+            raise HTTPException(404, "Tovar topilmadi")
+        out["product"] = {"id": p.id, "name": p.name, "unit": p.unit, "series": _series(db, d1, d2, loc, group, product_id)}
+    return out
 
 
 @router.get("/export.xlsx")

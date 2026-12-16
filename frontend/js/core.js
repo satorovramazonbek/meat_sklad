@@ -292,3 +292,42 @@ export function barChart(rows, { key = "total", label = (r) => r.date.slice(8, 1
   });
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${g}</svg>`;
 }
+
+// ---------- statistika komponentlari ----------
+const shortNum = (v) => { v = Math.abs(v); return v >= 1e9 ? (v / 1e9).toFixed(1).replace(/\.0$/, "") + " mlrd" : v >= 1e6 ? (v / 1e6).toFixed(v >= 1e7 ? 0 : 1).replace(/\.0$/, "") + " mln" : v >= 1e3 ? Math.round(v / 1e3) + " ming" : String(Math.round(v)); };
+export { shortNum };
+export const perDay = (v, unit) => (Math.round((Number(v) || 0) * 10) / 10).toLocaleString("ru-RU").replace(".", ",") + " " + (unit === "kg" ? "kg" : "dona");
+
+// O'zgarish foizi belgisi: ▲ 12% (yashil) / ▼ 8% (qizil); null — oldingi davrda ma'lumot yo'q
+export function delta(p, hint = "") {
+  const h = hint ? `<span class="dh">${esc(hint)}</span>` : "";
+  if (p === null || p === undefined) return hint ? `<span class="delta-w"><span class="delta flat" title="Oldingi davrda savdo yo'q">—</span>${h}</span>` : "";
+  const cls = p > 0 ? "up" : p < 0 ? "down" : "flat";
+  const v = Math.abs(p) >= 100 ? Math.round(Math.abs(p)) : Math.abs(p).toFixed(1).replace(/\.0$/, "").replace(".", ",");
+  return `<span class="delta-w"><span class="delta ${cls}">${p > 0 ? "▲" : p < 0 ? "▼" : "•"} ${v}%</span>${h}</span>`;
+}
+
+// Ustunli grafik (HTML/CSS): telefonda ham tiniq, yozuvlari cho'zilmaydi. Oxirgi ustun — joriy davr.
+const MON = ["yan", "fev", "mar", "apr", "may", "iyn", "iyl", "avg", "sen", "okt", "noy", "dek"];
+export function chartLabel(key, group) {
+  if (group === "month") return MON[Number(key.slice(5, 7)) - 1] + (key.slice(5, 7) === "01" ? " " + key.slice(2, 4) : "");
+  return key.slice(8, 10) + "." + key.slice(5, 7);
+}
+export function colChart(rows, { key = "total", group = "day", unit = "so'm", fmt = money } = {}) {
+  if (!rows.length) return `<div class="empty">Ma'lumot yo'q</div>`;
+  const max = Math.max(...rows.map((r) => r[key]), 0);
+  if (!max) return `<div class="empty">${icon("chart")}Bu davrda savdo yo'q</div>`;
+  const every = Math.ceil(rows.length / (window.innerWidth < 600 ? 6 : 12));
+  const cols = rows.map((r, i) => {
+    const h = Math.max(r[key] ? 2 : 0, (r[key] / max) * 100);
+    const lbl = (group === "week" ? "hafta " : "") + chartLabel(r.key || r.date, group);
+    const show = (rows.length - 1 - i) % every === 0;
+    return `<div class="cc-col${i === rows.length - 1 ? " cur" : ""}" title="${esc(lbl)}: ${fmt(r[key])} ${unit}${r.count != null ? ` · ${r.count} chek` : ""}">
+      <i style="height:${h}%"></i><span class="cc-x">${show ? esc(chartLabel(r.key || r.date, group)) : ""}</span></div>`;
+  }).join("");
+  return `<div class="cchart"><div class="cc-y"><span>${shortNum(max)}</span><span>${shortNum(max / 2)}</span><span>0</span></div>
+    <div class="cc-plot"><div class="cc-grid"><b></b><b></b><b></b></div>${cols}</div></div>`;
+}
+// Yuklanish / xato holatlari
+export const skeleton = (n = 4) => `<div class="grid g4">${Array.from({ length: n }, () => '<div class="card stat skel"><i></i><i></i><i></i></div>').join("")}</div>`;
+export const errorBox = (e) => `<div class="card pad err-box">${icon("alert")}<div><b>Ma'lumotni yuklab bo'lmadi</b><div class="muted">${esc(e && e.message || e)}</div></div><button class="btn sm" data-retry>${icon("refresh")} Qayta urinish</button></div>`;
