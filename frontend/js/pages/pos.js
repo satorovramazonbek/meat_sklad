@@ -111,7 +111,7 @@ function hotkeys(e) {
 }
 
 async function refresh() {
-  [products, cats] = await Promise.all([api("/api/products"), api("/api/categories")]);
+  [products, cats] = await Promise.all([api("/api/products?location=" + state.loc), api("/api/categories")]);
   const cnt = (id) => products.filter((p) => !id || p.category_id === id).length;
   $("#cats", root).innerHTML = [{ id: 0, name: "Hammasi" }, ...cats.filter((c) => cnt(c.id))]
     .map((c) => `<button class="chip ${c.id === catId ? "on" : ""}" data-id="${c.id}">${esc(c.name)} <span class="cnt">${cnt(c.id)}</span></button>`).join("");

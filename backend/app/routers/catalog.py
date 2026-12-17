@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
@@ -75,8 +75,13 @@ class ProductIn(BaseModel):
 
 @router.get("/products")
 def products(q: str = "", category_id: int | None = None, active: bool = True, semi: bool | None = None,
-             all: bool = False, db: Session = Depends(get_db), user: User = Depends(current_user)):
+             all: bool = False, location: str = "", db: Session = Depends(get_db), user: User = Depends(current_user)):
     stmt = select(Product) if all else select(Product).where(Product.is_active == active)
+    if location:   # faqat shu joyning tovarlari: shu yerga qo'shilgan yoki shu yerda harakati bo'lgan
+        loc = loc_check(location)
+        here = select(StockMove.id).where(StockMove.product_id == Product.id, StockMove.location == loc).exists()
+        anywhere = select(StockMove.id).where(StockMove.product_id == Product.id).exists()
+        stmt = stmt.where(or_(Product.home == loc, here, and_(Product.home == "", ~anywhere)))
     if semi is not None:
         stmt = stmt.where(Product.semi == semi)
     if q.strip():
@@ -162,7 +167,7 @@ def add_product(data: ProductIn, db: Session = Depends(get_db), user: User = Dep
     """Yangi tovar: egasi, mudir yoki omborchi (umuman yangi tovar kelganda). Tahrirlash/o'chirish — faqat egasi."""
     loc = ONLY_LOC or loc_check(data.location or user.location or "shop")
     loc_guard(user, loc)
-    p = Product(stock=0)
+    p = Product(stock=0, home=loc)
     _check_unique(db, p, data)
     db.add(p)
     db.flush()

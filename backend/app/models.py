@@ -98,6 +98,7 @@ class Product(Synced, Base):
     barcode: Mapped[str | None] = mapped_column(String(32), unique=True, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     semi: Mapped[bool] = mapped_column(Boolean, default=False)   # yarim tayyor (katlet, qiyma...): «Tayyorlash» orqali to'ladi
+    home: Mapped[str] = mapped_column(String(10), default="")    # qayerga qo'shilgan: shop | sklad ("" — eski, ikkalasi)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     category: Mapped[Category | None] = relationship(lazy="joined")
 

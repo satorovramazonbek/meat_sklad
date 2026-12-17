@@ -40,12 +40,13 @@ async function loadCats() {
 
 async function load() {
   if (!root || !root.isConnected) return;
-  const list = await api(`/api/products?active=${!archived}&q=${encodeURIComponent($("#q", root).value)}${catId ? "&category_id=" + catId : ""}`);
+  // faqat tanlangan joyning (Do'kon yoki Sklad) tovarlari — shu yerga qo'shilgan yoki shu yerga kelgan
+  const list = await api(`/api/products?active=${!archived}&location=${oneLoc() || state.loc}&q=${encodeURIComponent($("#q", root).value)}${catId ? "&category_id=" + catId : ""}`);
   const kg = (l) => list.filter((p) => p.unit === "kg").reduce((s, p) => s + stk(p, l), 0);
   const locs = [oneLoc() || state.loc];   // har joy qoldig'i alohida: yuqoridagi Do'kon / Sklad tugmasi bilan almashadi
   $("#sum", root).textContent = `${list.length} ta tovar · ` + locs.map((l) => `${locName(l).toLowerCase()}da ${qty(kg(l), "kg")}`).join(" · ");
   const box = $("#list", root);
-  if (!list.length) { box.innerHTML = `<div class="empty">${icon("box")}Tovar yo'q</div>`; return; }
+  if (!list.length) { box.innerHTML = `<div class="empty">${icon("box")}${locName(oneLoc() || state.loc)}da tovar yo'q</div>`; return; }
   box.innerHTML = `<table class="t"><thead><tr><th>Tovar</th><th class="hide-m">Kategoriya</th><th class="num">PLU</th>
     <th class="num">Narx</th>${isAdmin() ? '<th class="num hide-m">Tannarx</th>' : ""}<th class="num">${oneLoc() ? "Qoldiq" : "Qoldiq: " + locName(locs[0]).toLowerCase()}</th></tr></thead><tbody>
     ${list.map((p) => `<tr class="click" data-id="${p.id}"><td><b>${esc(p.name)}</b>${p.semi ? ' <span class="badge info">yarim tayyor</span>' : ""}${p.barcode ? `<div class="faint">${esc(p.barcode)}</div>` : ""}</td>
