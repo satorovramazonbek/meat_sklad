@@ -23,6 +23,13 @@ def new_uid() -> str:
     return uuid4().hex
 
 
+def _src() -> str:
+    """Yozuv qayerda yaratildi: pc — do'kon kompyuteri (exe), srv — server (WebApp, Telegram).
+    Telegram xabarini o'sha joy yuboradi (exe o'zi; server faqat o'zinikini) — takror bo'lmasin."""
+    from .config import APP_MODE
+    return "pc" if APP_MODE == "local" else "srv"
+
+
 class Synced:
     """Kompyuter <-> server sinxronlash uchun: umumiy noyob ID, o'zgarish raqami va vaqti."""
     uid: Mapped[str] = mapped_column(String(32), default=new_uid, unique=True, index=True)
@@ -78,6 +85,7 @@ class Category(Synced, Base):
 class Product(Synced, Base):
     __tablename__ = "products"
     id: Mapped[int] = mapped_column(primary_key=True)
+    src: Mapped[str] = mapped_column(String(5), default=_src)
     name: Mapped[str] = mapped_column(String(120))
     category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id", ondelete="SET NULL"))
     unit: Mapped[str] = mapped_column(String(10), default="kg")  # kg | dona
@@ -97,6 +105,7 @@ class Product(Synced, Base):
 class StockMove(Synced, Base):
     __tablename__ = "stock_moves"
     id: Mapped[int] = mapped_column(primary_key=True)
+    src: Mapped[str] = mapped_column(String(5), default=_src)
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
     kind: Mapped[str] = mapped_column(String(12))  # in | sale | void | writeoff | adjust | transfer
     location: Mapped[str] = mapped_column(String(10), default="shop")  # shop | sklad
@@ -129,6 +138,7 @@ class Customer(Synced, Base):
 class Sale(Synced, Base):
     __tablename__ = "sales"
     id: Mapped[int] = mapped_column(primary_key=True)
+    src: Mapped[str] = mapped_column(String(5), default=_src)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id", ondelete="SET NULL"), index=True)
     subtotal: Mapped[int] = mapped_column(BigInteger, default=0)
@@ -189,6 +199,7 @@ class Expense(Synced, Base):
     """Xarajat: xodimga avans/oylik, oylikdan ushlab qolish yoki boshqa xarajat (ijara, svet, transport...)."""
     __tablename__ = "expenses"
     id: Mapped[int] = mapped_column(primary_key=True)
+    src: Mapped[str] = mapped_column(String(5), default=_src)
     kind: Mapped[str] = mapped_column(String(10), default="other")   # advance | salary | deduct | other
     worker: Mapped[str] = mapped_column(String(120), default="")      # xodim ismi (avans/oylik/ushlash uchun)
     category: Mapped[str] = mapped_column(String(60), default="")     # boshqa xarajat turi: ijara, svet ...

@@ -698,158 +698,37 @@ def watchdog():
 
 
 # ---------------- har bir sotuv / xarajat egasiga ----------------
-FEED_BATCH = 12   # bir martada shundan ko'p kelsa (internet yo'q edi) — bitta umumiy xabar
+# Xabar matnlari va tanlash: app/services/notify.py. Do'kon kompyuteridagi (exe) ishlar haqida exe Telegramga
+# O'ZI yozadi — server boti faqat serverda bo'lganlar (WebApp, Telegram) va eski exe'lardan kelganlar haqida.
+from app.services.notify import (FEED_BATCH, _left, _who, expense_msg, produce_msg, product_msg,  # noqa: E402,F401
+                                 sale_msg)
 
 
 def _feed_chats(db) -> list[int]:
-    from app.services import settings as stt
-    cfg = stt.get_all(db)
-    if cfg.get("bot_notify_sales") is False:
-        return []
-    out = list(_admin_chats())
-    for x in str(cfg.get("bot_notify_extra") or "").replace(";", ",").split(","):
-        x = x.strip()
-        if x.lstrip("-").isdigit() and int(x) not in out:
-            out.append(int(x))
-    return out
-
-
-def _who(u) -> str:
-    return h((u.full_name or u.username) if u else "—")
-
-
-def _left(p, loc) -> str:
-    if p is None:
-        return ""
-    v = p.wh_stock if loc == "sklad" else p.stock
-    return f" <i>(qoldi {qty(v or 0, p.unit)})</i>"
-
-
-def sale_msg(s, db) -> str:
-    from app.models import Product
-    loc = s.location or "shop"
-    lines = [f"🧾 <b>Sotuv № {h(s.no or s.id)}</b> · {LOCS.get(loc, loc)} · {s.created_at:%d.%m %H:%M}",
-             f"👤 Sotuvchi: {_who(s.user)}"]
-    for i in s.items:
-        p = db.get(Product, i.product_id) if i.product_id else None
-        lines.append(f"• {h(i.name)} — {qty(i.qty, i.unit)} × {money(i.price)} = <b>{money(i.total)}</b>{_left(p, loc)}")
-    if s.discount:
-        lines.append(f"Chegirma: −{money(s.discount)}")
-    lines.append(f"<b>Jami: {money(s.total)} so'm</b>")
-    pay = [f"💵 naqd {money(s.paid_cash)}" if s.paid_cash else "", f"💳 karta {money(s.paid_card)}" if s.paid_card else "",
-           f"🏦 o'tkazma {money(s.paid_transfer)}" if s.paid_transfer else "",
-           f"📱 boshqa {money(s.paid_other)}" if s.paid_other else "",
-           f"📒 qarz {money(s.debt)}" if s.debt else ""]
-    lines.append(" · ".join(x for x in pay if x) or "—")
-    if s.customer:
-        lines.append(f"🤝 Xaridor: {h(s.customer.name)}")
-    profit = s.total - sum(int(i.cost_price * i.qty) for i in s.items)
-    lines.append(f"📈 Foyda: {money(profit)}")
-    if s.status == "void":
-        lines.append("❌ <b>Bu chek bekor qilingan</b>")
-    return "\n".join(lines)
-
-
-def expense_msg(e) -> str:
-    from app.routers.expenses import KINDS
-    loc = e.location or "shop"
-    what = h(e.worker) if e.kind != "other" else h(e.category or "xarajat")
-    t = (f"💸 <b>{KINDS.get(e.kind, e.kind)}</b> · {LOCS.get(loc, loc)} · {e.created_at:%d.%m %H:%M}\n"
-         f"{what}: <b>{money(e.amount)} so'm</b>")
-    if e.note:
-        t += f"\n📝 {h(e.note)}"
-    return t + f"\n👤 Kiritdi: {_who(e.user)}"
-
-
-def product_msg(p, db) -> str:
-    from sqlalchemy import select
-    from app.models import StockMove
-    mv = db.scalars(select(StockMove).where(StockMove.product_id == p.id).order_by(StockMove.id).limit(1)).first()
-    u = "kg" if p.unit == "kg" else "dona"
-    t = (f"🆕 <b>Yangi tovar qo'shildi: {h(p.name)}</b> (PLU {p.plu})\n"
-         f"Sotish narxi: <b>{money(p.price)}</b> / {u} · tannarx {money(p.cost_price)}")
-    if mv:
-        loc = mv.location or "shop"
-        t += f"\n📥 {LOCS.get(loc, loc)}ga keldi: {qty(mv.qty, p.unit)}"
-        if mv.user:
-            t += f"\n👤 Qo'shdi: {_who(mv.user)}"
-    return t + "\n<i>Narxi to'g'rimi — tekshirib qo'ying.</i>"
-
-
-def produce_msg(mv, db) -> str:
-    """Tayyorlash: tayyor mahsulot (+) va shu ref bilan olingan xom ashyo (−)."""
-    from sqlalchemy import select
-    from app.models import StockMove
-    p = mv.product
-    ins = [x for x in db.scalars(select(StockMove).where(StockMove.ref == mv.ref, StockMove.qty < 0)) if x.ref]
-    loc = mv.location or "shop"
-    t = [f"🍖 <b>Tayyorlandi: {h(p.name)} +{qty(mv.qty, p.unit)}</b> · {LOCS.get(loc, loc)} · {mv.created_at:%d.%m %H:%M}"]
-    t += [f"• {h(x.product.name)} — {qty(-x.qty, x.product.unit)} olindi" for x in ins]
-    t.append(f"1 {'kg' if p.unit == 'kg' else 'dona'} tannarxi: {money(mv.cost_price)} · sotish narxi {money(p.price)}")
-    if mv.user:
-        t.append(f"👤 {_who(mv.user)}")
-    return "\n".join(t)
+    from app.services import notify
+    return notify.chats(db)
 
 
 def feed_once() -> int:
-    from sqlalchemy import func, select
-    from app.models import Expense, Product, Sale, StockMove
-    st_ = _state()
-    sent = 0
+    from app.services import notify
+    s = _state()
+    st_ = s.get("feed2")
     with _db() as db:
-        top_s = db.scalar(select(func.max(Sale.id))) or 0
-        top_e = db.scalar(select(func.max(Expense.id))) or 0
-        top_r = db.scalar(select(func.max(Sale.rev))) or 0
-        top_p = db.scalar(select(func.max(Product.id))) or 0
-        top_m = db.scalar(select(func.max(StockMove.id))) or 0
-        if "feed_sale" not in st_:   # birinchi ishga tushish: eski sotuvlarni yubormaymiz
-            _update_state(feed_sale=top_s, feed_exp=top_e, feed_rev=top_r, feed_prod=top_p, feed_mv=top_m)
+        if st_ is None:
+            _, init = notify.collect(db, {}, pc=False)
+            if "feed_sale" in s:   # eski holatdan (1.4.1 gacha) — yuborilmay qolgani yo'qolmasin
+                init.update(sale=s["feed_sale"], exp=s.get("feed_exp", init["exp"]),
+                            prod=s.get("feed_prod", init["prod"]), mv=s.get("feed_mv", init["mv"]))
+            _update_state(feed2=init)
             return 0
-        if "feed_mv" not in st_:     # 1.3.10 dan yangilanganda
-            st_["feed_mv"] = top_m
-            _update_state(feed_mv=top_m)
-        if "feed_prod" not in st_:   # 1.3.8 dan yangilanganda
-            st_["feed_prod"] = top_p
-            _update_state(feed_prod=top_p)
-        chats_ = _feed_chats(db)
-        new = list(db.scalars(select(Sale).where(Sale.id > st_["feed_sale"]).order_by(Sale.id).limit(500)))
-        voids = list(db.scalars(select(Sale).where(Sale.id <= st_["feed_sale"], Sale.rev > st_.get("feed_rev", 0),
-                                                   Sale.rev <= top_r, Sale.status == "void").order_by(Sale.id).limit(50)))
-        exps = list(db.scalars(select(Expense).where(Expense.id > st_.get("feed_exp", 0)).order_by(Expense.id).limit(200)))
-        prods = list(db.scalars(select(Product).where(Product.id > st_["feed_prod"]).order_by(Product.id).limit(50)))
-        msgs = [product_msg(p, db) for p in prods]
-        made = list(db.scalars(select(StockMove).where(StockMove.id > st_["feed_mv"], StockMove.id <= top_m,
-                                                       StockMove.kind == "produce", StockMove.qty > 0).order_by(StockMove.id).limit(50)))
-        msgs += [produce_msg(x, db) for x in made]
-        if len(new) > FEED_BATCH:
-            done = [x for x in new if x.status == "done"]
-            by_loc = {}
-            for x in done:
-                by_loc.setdefault(x.location or "shop", []).append(x)
-            t = [f"📥 <b>{len(new)} ta sotuv keldi</b> (kompyuter internetsiz ishlagan bo'lsa, bittada keladi)"]
-            for loc, xs in by_loc.items():
-                t.append(f"{LOCS.get(loc, loc)}: {len(xs)} ta chek, <b>{money(sum(x.total for x in xs))} so'm</b> "
-                         f"(naqd {money(sum(x.paid_cash for x in xs))}, karta {money(sum(x.paid_card for x in xs))}, "
-                         f"o'tkazma/boshqa {money(sum((x.paid_transfer or 0) + (x.paid_other or 0) for x in xs))}, "
-                         f"qarz {money(sum(x.debt for x in xs))})")
-            t.append(f"{new[0].created_at:%d.%m %H:%M} — {new[-1].created_at:%d.%m %H:%M}")
-            msgs.append("\n".join(t))
-            msgs += [sale_msg(x, db) for x in new[-3:]]
-        else:
-            msgs += [sale_msg(x, db) for x in new]
-        for x in voids:
-            msgs.append(f"❌ <b>Chek № {h(x.no or x.id)} bekor qilindi</b> · {LOCS.get(x.location or 'shop')} · "
-                        f"{money(x.total)} so'm" + (f"\nSabab: {h(x.note)}" if x.note else ""))
-        msgs += [expense_msg(e) for e in exps]
-        for m in msgs:
-            for c in chats_:
-                send(c, m)
-                sent += 1
-        _update_state(feed_mv=max(top_m, st_["feed_mv"]),
-                      feed_prod=prods[-1].id if prods else st_["feed_prod"],
-                      feed_sale=new[-1].id if new else st_["feed_sale"],
-                      feed_exp=exps[-1].id if exps else st_.get("feed_exp", 0),
-                      feed_rev=max(top_r, st_.get("feed_rev", 0)))
+        msgs, nxt = notify.collect(db, st_, pc=False)
+        to = _feed_chats(db)
+    sent = 0
+    for m in msgs:
+        for c in to:
+            send(c, m)
+            sent += 1
+    _update_state(feed2=nxt)
     return sent
 
 

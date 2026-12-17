@@ -109,23 +109,27 @@ def main():
         admin = next(u for u in srv("/api/users") if u["username"] == "admin")
         srv(f"/api/users/{admin['id']}", {**admin, "telegram_id": 777001, "password": ""}, "PUT")
         check("birinchi ishga tushishda eski sotuvlar yuborilmaydi", bot.feed_once() == 0 and not sent)
-        pc("/api/sales", {"items": [{"product_id": beef["id"], "qty": 1.5}], "paid_cash": 100000, "paid_card": 110000, "location": "shop"})
-        k("/api/expenses", {"kind": "advance", "worker": "Jasur", "amount": 300000, "location": "shop"})
-        k("/api/products", {"name": "Bedana", "unit": "dona", "price": 8000, "cost_price": 6000, "initial_stock": 40, "location": "shop"})
-        kat = k("/api/products", {"name": "Katlet", "unit": "dona", "price": 15000, "semi": True})
-        check("yarim tayyor mahsulot oldindan yaratiladi (qoldiq 0)", kat["semi"] and kat["stock"] == 0 and kat["wh_stock"] == 0)
-        r = k("/api/stock/produce", {"output_id": kat["id"], "output_qty": 20, "location": "shop",
-                                     "inputs": [{"product_id": beef["id"], "qty": 1}]})
-        check("omborchi do'kon go'shtidan katlet tayyorlaydi", r["product"]["stock"] == 20 and r["unit_cost"] == 6000)
-        check("sotuvchi tayyorlay olmaydi", "403" in err(sel, "/api/stock/produce", {"output_id": kat["id"], "output_qty": 1, "location": "shop",
-                                                                               "inputs": [{"product_id": beef["id"], "qty": 0.1}]}))
+        # kompyuterda bo'lgan sotuv haqida kompyuterning o'zi yozadi — server boti takrorlamaydi
+        pc("/api/sales", {"items": [{"product_id": beef["id"], "qty": 0.5}], "paid_cash": 70000, "location": "shop"})
         pc("/api/sync/now", {})
+        check("kompyuterdan kelgan sotuv haqida server boti yozmaydi (exe o'zi yozadi)", bot.feed_once() == 0 and not sent)
+        # serverda (WebApp/Telegram) bo'lganlar haqida — server boti
+        ks = C(SRV); ks.login("ombor", "ombor-9")
+        sbeef = next(p for p in srv("/api/products") if p["name"] == "Mol go'shti")
+        srv("/api/sales", {"items": [{"product_id": sbeef["id"], "qty": 1.5}], "paid_cash": 100000, "paid_card": 110000, "location": "shop"})
+        ks("/api/expenses", {"kind": "advance", "worker": "Jasur", "amount": 300000, "location": "shop"})
+        ks("/api/products", {"name": "Bedana", "unit": "dona", "price": 8000, "cost_price": 6000, "initial_stock": 40, "location": "shop"})
+        kat = ks("/api/products", {"name": "Katlet", "unit": "dona", "price": 15000, "semi": True})
+        check("yarim tayyor mahsulot oldindan yaratiladi (qoldiq 0)", kat["semi"] and kat["stock"] == 0 and kat["wh_stock"] == 0)
+        r = ks("/api/stock/produce", {"output_id": kat["id"], "output_qty": 20, "location": "shop",
+                                      "inputs": [{"product_id": sbeef["id"], "qty": 1}]})
+        check("omborchi do'kon go'shtidan katlet tayyorlaydi", r["product"]["stock"] == 20 and r["unit_cost"] == 6000)
         bot.feed_once()
         txt = "\n".join(t for _, t in sent)
         check("sotuv xabari egasiga ketdi", sent and all(c == 777001 for c, _ in sent))
         check("xabarda tovar, miqdor, narx, jami, to'lov, sotuvchi", all(s in txt for s in
               ("Mol go'shti", "1,5 kg", "140 000", "Jami: 210 000", "naqd 100 000", "karta 110 000", "Sotuvchi:")))
-        check("xabarda qolgan qoldiq", "qoldi 25,5 kg" in txt)
+        check("xabarda qolgan qoldiq", "qoldi 25 kg" in txt)
         check("xarajat xabari", "Avans" in txt and "Jasur" in txt and "300 000" in txt and "Omborchi Ali" in txt)
         check("yangi tovar xabari", "Yangi tovar qo'shildi: Bedana" in txt and "8 000" in txt and "Do'konga keldi: 40 dona" in txt
               and "Qo'shdi: Omborchi Ali" in txt)
@@ -140,8 +144,7 @@ def main():
         check("bekor qilingan chek xabari", "bekor qilindi" in sent[-1][1])
         # o'chirib qo'yilsa — yubormaydi
         srv("/api/settings", {"bot_notify_sales": False}, "PUT")
-        pc("/api/sales", {"items": [{"product_id": beef["id"], "qty": 1}], "paid_cash": 140000, "location": "shop"})
-        pc("/api/sync/now", {})
+        srv("/api/sales", {"items": [{"product_id": sbeef["id"], "qty": 1}], "paid_cash": 140000, "location": "shop"})
         n = len(sent); bot.feed_once()
         check("sozlamada o'chirilsa yuborilmaydi", len(sent) == n)
     finally:

@@ -109,7 +109,12 @@ def public(c: dict | None = None) -> dict:
     return {"url": c["url"], "default_url": DEFAULT_URL, "has_key": bool(c["key"]), "interval_minutes": c["interval_minutes"],
             "intervals": INTERVALS, "last_ok": c["last_ok"], "last_attempt": c["last_attempt"],
             "last_error": c["last_error"], "last_stats": c.get("last_stats") or {}, "next": nxt,
-            "url_note": c.get("url_note", "")}
+            "url_note": c.get("url_note", ""), "telegram": _tg_status(c)}
+
+
+def _tg_status(c: dict) -> dict:
+    from . import notify
+    return {"has_token": bool(c.get("tg_token")), **notify.status}
 
 
 def _request(c: dict, method: str, path: str, body: dict | None = None) -> dict:
@@ -173,6 +178,8 @@ def sync_now() -> dict:
                     db.close()
             c["last_pull_rev"] = int(got.get("rev") or c["last_pull_rev"])
             _adopt_url(c, got.get("server_url"))
+            if got.get("tg_token") and got["tg_token"] != c.get("tg_token"):
+                c["tg_token"] = got["tg_token"]   # Telegram xabarlarini kompyuter o'zi yuboradi (notify.py)
             c["last_ok"], c["last_error"] = c["last_attempt"], ""
             c["last_stats"] = {"sent": sent, "received": received, "conflicts": stats.get("conflicts", [])[:20]}
         except Exception as e:
@@ -216,6 +223,8 @@ def kick():
     Internet bo'lmasa — oddiy jadval bo'yicha keyinroq yuboriladi."""
     _kicked["at"] = time.time()
     _wake.set()
+    from . import notify
+    notify.kick()   # Telegram xabari — sinxronni kutmasdan, darhol
 
 
 def _kick_due(c: dict) -> bool:

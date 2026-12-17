@@ -25,6 +25,8 @@ async def lifespan(_app):
     if APP_MODE == "local":
         from .services import sync as sync_service
         sync_service.start_background()
+        from .services import notify
+        notify.start_background()
     yield
 
 

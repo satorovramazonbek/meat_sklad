@@ -13,7 +13,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from ..config import APP_MODE, SYNC_KEY, WEBAPP_URL
+from ..config import APP_MODE, SYNC_KEY, TELEGRAM_BOT_TOKEN, WEBAPP_URL
 from ..db import get_db
 from ..security import admin_only
 from ..services import enroll, replica, sync
@@ -122,6 +122,8 @@ def pull(request: Request, since: int = 0, db: Session = Depends(get_db)):
     out = replica.export(db, since)
     if WEBAPP_URL:  # serverning joriy ochiq manzili — domen almashsa kompyuter o'zi yangisiga o'tadi
         out["server_url"] = WEBAPP_URL
+    if TELEGRAM_BOT_TOKEN:  # kompyuter egasiga xabarni Telegramga o'zi yuboradi (faqat sinxron kaliti bilan beriladi)
+        out["tg_token"] = TELEGRAM_BOT_TOKEN
     data = json.dumps(out, ensure_ascii=False).encode()
     replica.mark_seen(db)
     if "gzip" in request.headers.get("Accept-Encoding", "") and len(data) > 1024:
