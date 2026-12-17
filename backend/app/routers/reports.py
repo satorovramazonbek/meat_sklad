@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import DebtPayment, Expense, Product, Sale, SaleItem, StockMove, User
 from ..security import admin_only, current_user, user_loc
-from .common import loc_check, period, seller_view
+from .common import PAY_OK, PAY_SUM, loc_check, period, seller_view
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -38,16 +38,23 @@ def _summary(db: Session, d1: datetime, d2: datetime, loc: str = "") -> dict:
                                                Sale.status == "done", *_lw(loc))))
     cost = sum(int(i.cost_price * i.qty) for s in sales for i in s.items)
     revenue = sum(s.total for s in sales)
-    pays = db.execute(select(func.coalesce(func.sum(DebtPayment.cash), 0),
-                             func.coalesce(func.sum(DebtPayment.card), 0))
-                      .where(DebtPayment.created_at >= d1, DebtPayment.created_at < d2)).one()
+    pq = select(func.coalesce(func.sum(DebtPayment.cash), 0), func.coalesce(func.sum(DebtPayment.card), 0),
+                func.coalesce(func.sum(DebtPayment.transfer), 0), func.coalesce(func.sum(DebtPayment.other), 0)
+                ).where(DebtPayment.created_at >= d1, DebtPayment.created_at < d2, PAY_OK)
+    if loc:
+        pq = pq.where(DebtPayment.location == loc)
+    pays = [int(x) for x in db.execute(pq).one()]
     cash, card, debt = (sum(s.paid_cash for s in sales), sum(s.paid_card for s in sales),
                         sum(s.debt for s in sales))
+    transfer, other = sum(s.paid_transfer or 0 for s in sales), sum(s.paid_other or 0 for s in sales)
     kg = sum(i.qty for s in sales for i in s.items if i.unit == "kg")
     return {"count": len(sales), "revenue": revenue, "cash": cash, "card": card, "debt": debt,
             "discount": sum(s.discount for s in sales), "cost": cost, "profit": revenue - cost,
-            "debt_paid_cash": int(pays[0]), "debt_paid_card": int(pays[1]),
-            "cash_in": cash + int(pays[0]), "card_in": card + int(pays[1]),
+            "transfer": transfer, "other": other,
+            "debt_paid_cash": pays[0], "debt_paid_card": pays[1], "debt_paid_transfer": pays[2], "debt_paid_other": pays[3],
+            "debt_paid": sum(pays),
+            "cash_in": cash + pays[0], "card_in": card + pays[1],
+            "transfer_in": transfer + pays[2], "other_in": other + pays[3],
             "kg_sold": float(kg), "avg_check": revenue // len(sales) if sales else 0}
 
 
@@ -65,7 +72,8 @@ def _by_day(db: Session, d1: datetime, d2: datetime, loc: str = "") -> list[dict
     days: dict[str, dict] = {}
     cur = d1.date()
     while cur < d2.date():
-        days[cur.isoformat()] = {"date": cur.isoformat(), "total": 0, "cash": 0, "card": 0, "debt": 0, "count": 0}
+        days[cur.isoformat()] = {"date": cur.isoformat(), "total": 0, "cash": 0, "card": 0, "transfer": 0, "other": 0,
+                                 "debt": 0, "count": 0}
         cur += timedelta(days=1)
     for s in db.scalars(select(Sale).where(Sale.created_at >= d1, Sale.created_at < d2, Sale.status == "done", *_lw(loc))):
         d = days.get(s.created_at.date().isoformat())
@@ -73,6 +81,8 @@ def _by_day(db: Session, d1: datetime, d2: datetime, loc: str = "") -> list[dict
             d["total"] += s.total
             d["cash"] += s.paid_cash
             d["card"] += s.paid_card
+            d["transfer"] += s.paid_transfer or 0
+            d["other"] += s.paid_other or 0
             d["debt"] += s.debt
             d["count"] += 1
     return list(days.values())
@@ -88,7 +98,7 @@ def _by_user(db: Session, d1, d2, loc: str = "") -> list[dict]:
 
 def _total_debt(db: Session) -> int:
     d = db.scalar(select(func.coalesce(func.sum(Sale.debt), 0)).where(Sale.status == "done"))
-    p = db.scalar(select(func.coalesce(func.sum(DebtPayment.cash + DebtPayment.card), 0)))
+    p = db.scalar(select(func.coalesce(func.sum(PAY_SUM), 0)).where(PAY_OK))
     return int(d) - int(p)
 
 
@@ -193,7 +203,7 @@ def _growth(rows: list[dict]):
 
 def _period(db, d1, d2, p1, p2, loc) -> dict:
     cur, prev = _summary(db, d1, d2, loc), _summary(db, p1, p2, loc)
-    keys = ("revenue", "count", "avg_check", "profit", "kg_sold", "cash", "card", "debt")
+    keys = ("revenue", "count", "avg_check", "profit", "kg_sold", "cash", "card", "transfer", "other", "debt")
     return {**{k: cur[k] for k in keys}, "prev": {k: prev[k] for k in keys},
             "change": {k: _pct(cur[k], prev[k]) for k in ("revenue", "count", "avg_check", "profit")}}
 
@@ -352,17 +362,20 @@ def export(date_from: str | None = None, date_to: str | None = None, db: Session
     s = _summary(db, d1, d2)
     sheet("Umumiy", ["Ko'rsatkich", "Qiymat"], [
         ["Davr", f"{d1:%d.%m.%Y} — {(d2 - timedelta(days=1)):%d.%m.%Y}"], ["Cheklar soni", s["count"]],
-        ["Tushum", s["revenue"]], ["Naqd", s["cash"]], ["Karta", s["card"]], ["Qarzga", s["debt"]],
+        ["Tushum", s["revenue"]], ["Naqd", s["cash"]], ["Karta", s["card"]], ["Bank o'tkazmasi", s["transfer"]],
+        ["Boshqa (Click, Payme)", s["other"]], ["Qarzga", s["debt"]],
         ["Chegirma", s["discount"]], ["Tannarx", s["cost"]], ["Foyda", s["profit"]],
         ["Qarz to'lovi (naqd)", s["debt_paid_cash"]], ["Qarz to'lovi (karta)", s["debt_paid_card"]],
+        ["Qarz to'lovi (o'tkazma)", s["debt_paid_transfer"]], ["Qarz to'lovi (boshqa)", s["debt_paid_other"]],
         ["Sotilgan kg", s["kg_sold"]], ["Umumiy qarzdorlik", _total_debt(db)]], first=True)
     sales = db.scalars(select(Sale).where(Sale.created_at >= d1, Sale.created_at < d2).order_by(Sale.id))
-    sheet("Cheklar", ["Chek", "Sana", "Sotuvchi", "Xaridor", "Tovarlar", "Jami", "Chegirma", "Naqd", "Karta",
-                      "Qarz", "Holat"],
-          [[x.id, x.created_at.strftime("%d.%m.%Y %H:%M"), x.user.full_name or x.user.username if x.user else "",
+    sheet("Cheklar", ["Chek", "Joy", "Sana", "Sotuvchi", "Xaridor", "Tovarlar", "Jami", "Chegirma", "Naqd", "Karta",
+                      "O'tkazma", "Boshqa", "Qarz", "Holat", "UUID"],
+          [[x.no or x.id, "Sklad" if x.location == "sklad" else "Do'kon", x.created_at.strftime("%d.%m.%Y %H:%M"),
+            x.user.full_name or x.user.username if x.user else "",
             x.customer.name if x.customer else "", ", ".join(f"{i.name} {float(i.qty):g}" for i in x.items),
-            x.total, x.discount, x.paid_cash, x.paid_card, x.debt,
-            "Bekor" if x.status == "void" else "Bajarildi"] for x in sales])
+            x.total, x.discount, x.paid_cash, x.paid_card, x.paid_transfer or 0, x.paid_other or 0, x.debt,
+            "Bekor" if x.status == "void" else "Bajarildi", x.uid] for x in sales])
     sheet("Tovarlar bo'yicha", ["Tovar", "Birlik", "Miqdor", "Summa", "Foyda"],
           [[r["name"], r["unit"], r["qty"], r["total"], r["profit"]] for r in _by_product(db, d1, d2)])
     stats = _stats(db)
@@ -373,8 +386,11 @@ def export(date_from: str | None = None, date_to: str | None = None, db: Session
            for c in db.scalars(select(Customer).order_by(Customer.name)) for st in [stats.get(c.id, {})]])
     pays = db.scalars(select(DebtPayment).where(DebtPayment.created_at >= d1, DebtPayment.created_at < d2)
                       .order_by(DebtPayment.id))
-    sheet("Qarz to'lovlari", ["Sana", "Xaridor ID", "Naqd", "Karta", "Izoh"],
-          [[p.created_at.strftime("%d.%m.%Y %H:%M"), p.customer_id, p.cash, p.card, p.note] for p in pays])
+    names = dict(db.execute(select(Customer.id, Customer.name)).all())
+    sheet("Qarz to'lovlari", ["Sana", "Xaridor", "Naqd", "Karta", "O'tkazma", "Boshqa", "Izoh", "Holat"],
+          [[p.created_at.strftime("%d.%m.%Y %H:%M"), names.get(p.customer_id, p.customer_id), p.cash, p.card,
+            p.transfer or 0, p.other or 0, p.note, "Bekor: " + (p.void_reason or "") if p.status == "void" else "Bajarildi"]
+           for p in pays])
     sheet("Ombor", ["Tovar", "PLU", "Birlik", "Qoldiq", "Tannarx", "Sotish narxi", "Qiymati"],
           [[p.name, p.plu, p.unit, float(p.stock), p.cost_price, p.price, int(p.stock * p.cost_price)]
            for p in db.scalars(select(Product).where(Product.is_active).order_by(Product.name))])

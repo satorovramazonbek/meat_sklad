@@ -46,7 +46,7 @@ export default {
           <div class="card stat"><div class="lbl">Oylik foyda</div><div class="val">${som(P.month.profit)}</div><div class="sub">${delta(P.month.change.profit, "o'tgan oyga")}</div></div>
           <a class="card stat" href="#/expenses"><div class="lbl">Shu oy xarajat</div><div class="val sm" style="color:var(--bad)">${money(P.month.expenses || 0)}</div><div class="sub">sof foyda <b>${money(P.month.net ?? P.month.profit)}</b></div></a>` : ""}
         <div class="card stat"><div class="lbl">Bugun to'lovlar</div><div class="val sm">${money(P.today.cash)} <span class="faint">naqd</span></div>
-          <div class="sub">karta ${money(P.today.card)} · qarzga ${money(P.today.debt)}</div></div>
+          <div class="sub">karta ${money(P.today.card)}${P.today.transfer || P.today.other ? ` · o'tkazma/boshqa ${money((P.today.transfer || 0) + (P.today.other || 0))}` : ""} · qarzga ${money(P.today.debt)}</div></div>
         <a class="card stat" href="#/customers"><div class="lbl">Xaridorlar qarzi</div><div class="val" style="color:var(--bad)">${som(o.total_debt)}</div><div class="sub">batafsil →</div></a>
       </div>
 

@@ -118,7 +118,7 @@ export function receiptHtml(s) {
     <div class="sep"></div>
     ${s.discount ? L("Jami:", money(s.subtotal)) + L("Chegirma:", "−" + money(s.discount)) : ""}
     ${L("TO'LOV:", money(s.total) + " so'm", "b big")}
-    ${s.paid_cash ? L("Naqd:", money(s.paid_cash)) : ""}${s.paid_card ? L("Karta:", money(s.paid_card)) : ""}
+    ${s.paid_cash ? L("Naqd:", money(s.paid_cash)) : ""}${s.paid_card ? L("Karta:", money(s.paid_card)) : ""}${s.paid_transfer ? L("O'tkazma:", money(s.paid_transfer)) : ""}${s.paid_other ? L("Boshqa:", money(s.paid_other)) : ""}
     ${s.debt ? L("Qarzga:", money(s.debt), "b") : ""}
     ${s.customer && s.customer_debt != null ? '<div class="sep"></div>' + L("Umumiy qarzingiz:", money(s.customer_debt) + " so'm", "b") : ""}
     <div class="sep"></div><div class="c">${esc(st.receipt_footer || "")}</div></div>`;

@@ -77,11 +77,39 @@ def seller_view(user: User, rows):
     return strip(rows)
 
 
+# Qarz to'lovining umumiy summasi (barcha turlar) va faqat amaldagi (bekor qilinmagan) to'lovlar
+PAY_SUM = DebtPayment.cash + DebtPayment.card + DebtPayment.transfer + DebtPayment.other
+PAY_OK = DebtPayment.status != "void"
+PAY_TYPES = ("cash", "card", "transfer", "other")
+
+
+def pay_amount(p: DebtPayment) -> int:
+    return (p.cash or 0) + (p.card or 0) + (p.transfer or 0) + (p.other or 0)
+
+
+def debt_alloc(db: Session, customer_ids=None) -> dict[int, int]:
+    """Har bir qarzli chekdan qancha to'langan (FIFO: avval eng eski qarz yopiladi).
+    Sotuv yozuvi o'zgarmaydi — bu faqat hisob."""
+    sq = select(Sale.id, Sale.customer_id, Sale.debt).where(Sale.status == "done", Sale.debt > 0,
+                                                            Sale.customer_id.is_not(None))
+    pq = select(DebtPayment.customer_id, func.sum(PAY_SUM)).where(PAY_OK).group_by(DebtPayment.customer_id)
+    if customer_ids is not None:
+        sq = sq.where(Sale.customer_id.in_(customer_ids))
+        pq = pq.where(DebtPayment.customer_id.in_(customer_ids))
+    paid = {cid: int(v or 0) for cid, v in db.execute(pq)}
+    out: dict[int, int] = {}
+    for sid, cid, debt in db.execute(sq.order_by(Sale.created_at, Sale.id)):
+        take = min(debt, paid.get(cid, 0))
+        paid[cid] = paid.get(cid, 0) - take
+        out[sid] = take
+    return out
+
+
 def customer_debt(db: Session, customer_id: int, until: datetime | None = None) -> int:
     q1 = select(func.coalesce(func.sum(Sale.debt), 0)).where(Sale.customer_id == customer_id,
                                                              Sale.status == "done")
-    q2 = select(func.coalesce(func.sum(DebtPayment.cash + DebtPayment.card), 0)).where(
-        DebtPayment.customer_id == customer_id)
+    q2 = select(func.coalesce(func.sum(PAY_SUM), 0)).where(
+        DebtPayment.customer_id == customer_id, PAY_OK)
     if until is not None:
         q1 = q1.where(Sale.created_at <= until)
         q2 = q2.where(DebtPayment.created_at <= until)
@@ -89,13 +117,16 @@ def customer_debt(db: Session, customer_id: int, until: datetime | None = None) 
 
 
 def sale_out(s: Sale, full: bool = False) -> dict:
-    d = {"id": s.id, "no": s.no or str(s.id), "location": s.location or "shop",
+    d = {"id": s.id, "uid": s.uid, "no": s.no or str(s.id), "location": s.location or "shop",
          "created_at": s.created_at.isoformat(timespec="seconds"),
-         "user": (s.user.full_name or s.user.username) if s.user else "",
+         "user_id": s.user_id, "user": (s.user.full_name or s.user.username) if s.user else "",
+         "username": s.user.username if s.user else "",
          "customer_id": s.customer_id, "customer": s.customer.name if s.customer else "",
          "customer_kind": s.customer.kind if s.customer else "",
+         "customer_phone": s.customer.phone if s.customer else "",
          "subtotal": s.subtotal, "discount": s.discount, "total": s.total,
-         "paid_cash": s.paid_cash, "paid_card": s.paid_card, "debt": s.debt,
+         "paid_cash": s.paid_cash, "paid_card": s.paid_card,
+         "paid_transfer": s.paid_transfer or 0, "paid_other": s.paid_other or 0, "debt": s.debt,
          "status": s.status, "note": s.note, "items_count": len(s.items),
          "voided_at": s.voided_at.isoformat(timespec="seconds") if s.voided_at else None}
     if full:

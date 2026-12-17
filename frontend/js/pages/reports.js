@@ -66,9 +66,9 @@ function draw() {
     </div>
     <div class="grid g4 mt mini">
       <div class="card stat"><div class="lbl">${icon("cash")} Naqd</div><div class="val sm">${money(s.cash)}</div></div>
-      <div class="card stat"><div class="lbl">${icon("card")} Karta</div><div class="val sm">${money(s.card)}</div></div>
+      <div class="card stat"><div class="lbl">${icon("card")} Karta</div><div class="val sm">${money(s.card)}</div>${s.transfer || s.other ? `<div class="sub">+ o'tkazma ${money(s.transfer)} · boshqa ${money(s.other)}</div>` : ""}</div>
       <div class="card stat"><div class="lbl">${icon("debt")} Qarzga berildi</div><div class="val sm" style="color:var(--bad)">${money(s.debt)}</div>
-        <div class="sub">qaytarildi ${money(s.debt_paid_cash + s.debt_paid_card)}</div></div>
+        <div class="sub">qaytarildi ${money(s.debt_paid ?? s.debt_paid_cash + s.debt_paid_card)}</div></div>
       <div class="card stat"><div class="lbl">${icon("scale")} Sotilgan go'sht</div><div class="val sm">${qty(s.kg_sold, "kg")}</div><div class="sub">${delta(c.kg_sold)}</div></div>
     </div>
     ${r.expenses ? `<div class="grid g4 mt mini">

@@ -346,7 +346,10 @@ def do_sales(chat, s, user):
     lines = [f"🧾 <b>Bugungi sotuvlar</b> ({r['totals']['count']} ta, {money(r['totals']['total'])} so'm)"]
     for x in r["items"][:30]:
         who = ("🏢 " if x["customer_kind"] == "firm" else "👤 ") + h(x["customer"]) if x["customer"] else "oddiy xaridor"
-        pay = "qarz " + money(x["debt"]) if x["debt"] else ("karta" if x["paid_card"] and not x["paid_cash"] else "naqd")
+        parts = [(n, x.get(k) or 0) for n, k in (("naqd", "paid_cash"), ("karta", "paid_card"), ("o'tkazma", "paid_transfer"),
+                                                    ("boshqa", "paid_other"), ("qarz", "debt"))]
+        parts = [(n, v) for n, v in parts if v]
+        pay = parts[0][0] if len(parts) == 1 else ", ".join(f"{n} {money(v)}" for n, v in parts) or "—"
         lines.append(f"\n<b>№{h(x['no'])}</b> {hm(x['created_at'])} · {LOCS[x['location']]}{' · ❌bekor' if x['status'] == 'void' else ''}\n"
                      f"{h(x['items_text'])}\n{money(x['total'])} so'm ({pay}) → {who} · sotdi: {h(x['user'])}")
     text = "\n".join(lines)
@@ -734,6 +737,8 @@ def sale_msg(s, db) -> str:
         lines.append(f"Chegirma: −{money(s.discount)}")
     lines.append(f"<b>Jami: {money(s.total)} so'm</b>")
     pay = [f"💵 naqd {money(s.paid_cash)}" if s.paid_cash else "", f"💳 karta {money(s.paid_card)}" if s.paid_card else "",
+           f"🏦 o'tkazma {money(s.paid_transfer)}" if s.paid_transfer else "",
+           f"📱 boshqa {money(s.paid_other)}" if s.paid_other else "",
            f"📒 qarz {money(s.debt)}" if s.debt else ""]
     lines.append(" · ".join(x for x in pay if x) or "—")
     if s.customer:
@@ -825,6 +830,7 @@ def feed_once() -> int:
             for loc, xs in by_loc.items():
                 t.append(f"{LOCS.get(loc, loc)}: {len(xs)} ta chek, <b>{money(sum(x.total for x in xs))} so'm</b> "
                          f"(naqd {money(sum(x.paid_cash for x in xs))}, karta {money(sum(x.paid_card for x in xs))}, "
+                         f"o'tkazma/boshqa {money(sum((x.paid_transfer or 0) + (x.paid_other or 0) for x in xs))}, "
                          f"qarz {money(sum(x.debt for x in xs))})")
             t.append(f"{new[0].created_at:%d.%m %H:%M} — {new[-1].created_at:%d.%m %H:%M}")
             msgs.append("\n".join(t))

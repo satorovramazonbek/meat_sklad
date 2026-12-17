@@ -136,7 +136,9 @@ class Sale(Synced, Base):
     total: Mapped[int] = mapped_column(BigInteger, default=0)
     paid_cash: Mapped[int] = mapped_column(BigInteger, default=0)
     paid_card: Mapped[int] = mapped_column(BigInteger, default=0)
-    debt: Mapped[int] = mapped_column(BigInteger, default=0)
+    paid_transfer: Mapped[int] = mapped_column(BigInteger, default=0)   # bank o'tkazmasi (hisob raqamga)
+    paid_other: Mapped[int] = mapped_column(BigInteger, default=0)      # boshqa: Click, Payme ...
+    debt: Mapped[int] = mapped_column(BigInteger, default=0)            # naqd + karta + o'tkazma + boshqa + qarz = jami
     status: Mapped[str] = mapped_column(String(10), default="done")  # done | void
     location: Mapped[str] = mapped_column(String(10), default="shop")  # shop | sklad
     no: Mapped[str] = mapped_column(String(20), default="")            # chek raqami (kompyuter: 145, Telegram: T12)
@@ -164,12 +166,19 @@ class SaleItem(Synced, Base):
 
 
 class DebtPayment(Synced, Base):
-    """Xaridorning qarzini to'lashi (naqd yoki karta)."""
+    """Xaridorning qarzini to'lashi — alohida operatsiya; sotuv yozuvi o'zgarmaydi.
+    O'chirilmaydi: xato bo'lsa status=void (tarixda qoladi, qarzga qo'shilmaydi)."""
     __tablename__ = "debt_payments"
     id: Mapped[int] = mapped_column(primary_key=True)
     customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"), index=True)
     cash: Mapped[int] = mapped_column(BigInteger, default=0)
     card: Mapped[int] = mapped_column(BigInteger, default=0)
+    transfer: Mapped[int] = mapped_column(BigInteger, default=0)
+    other: Mapped[int] = mapped_column(BigInteger, default=0)
+    location: Mapped[str] = mapped_column(String(10), default="shop")   # qayerda qabul qilindi
+    status: Mapped[str] = mapped_column(String(10), default="done")     # done | void
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    void_reason: Mapped[str] = mapped_column(String(255), default="")
     note: Mapped[str] = mapped_column(String(255), default="")
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, index=True)

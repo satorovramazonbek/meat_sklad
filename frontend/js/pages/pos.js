@@ -323,9 +323,14 @@ async function openPay() {
       <div class="field"><label>${icon("cash")} Naqd</label><input class="input big" id="cash" placeholder="0"></div>
       <div class="field"><label>${icon("card")} Karta <span class="faint" id="cauto" style="font-size:.8rem"></span></label><input class="input big" id="card" placeholder="0"></div>
     </div>
+    <div class="pay-grid hidden" id="more">
+      <div class="field"><label>${icon("wallet")} Bank o'tkazmasi</label><input class="input big" id="trf" placeholder="0"></div>
+      <div class="field"><label>${icon("phone")} Boshqa (Click, Payme)</label><input class="input big" id="oth" placeholder="0"></div>
+    </div>
     <div class="row pay-quick">
       <button class="btn" data-f="cash">Hammasi naqd</button><button class="btn" data-f="card">Hammasi karta</button>
       <button class="btn" data-f="rest">Qolgani kartaga</button><button class="btn" data-f="debt">Hammasi qarzga</button>
+      <button class="btn ghost" id="mbtn">${icon("plus")} O'tkazma / Click</button>
     </div>
     <div class="pay-grid"><div class="pay-box debt"><div class="k">Qarzga yoziladi</div><div class="v" id="debt">0</div></div>
       <div class="pay-box"><div class="k">Qaytim</div><div class="v" id="chg">0</div></div></div>
@@ -337,9 +342,12 @@ async function openPay() {
   const m = modal({ title: "To'lov", body, size: "wide",
     foot: `<button class="btn" data-c>Ortga</button><button class="btn primary lg" data-ok>${icon("check")} Sotish (Enter)</button>` });
   const cash = moneyInput($("#cash", body)), card = moneyInput($("#card", body)), disc = moneyInput($("#disc", body));
+  const trf = moneyInput($("#trf", body)), oth = moneyInput($("#oth", body));
+  const xtra = () => parseNum(trf.value) + parseNum(oth.value);   // o'tkazma + boshqa
+  $("#mbtn", body).onclick = () => { $("#more", body).classList.remove("hidden"); $("#mbtn", body).remove(); trf.focus(); };
   const total = () => Math.max(0, sub - Math.min(parseNum(disc.value), sub));
   const calc = () => {
-    const t = total(), c = parseNum(cash.value), k = parseNum(card.value);
+    const t = total(), c = parseNum(cash.value), k = parseNum(card.value) + xtra();
     $("#tot", body).textContent = som(t);
     const debt = Math.max(0, t - c - k), change = Math.max(0, c + k - t);
     $("#debt", body).textContent = som(debt);
@@ -356,23 +364,30 @@ async function openPay() {
   // Naqd yozilsa — qolgani avtomatik kartaga; karta qo'lda kamaytirilsa — yetmagani qarzga.
   let cardManual = false;
   const autoCard = () => {
-    if (!cardManual) { const r = Math.max(0, total() - parseNum(cash.value)); card.value = r ? money(r) : ""; }
+    if (!cardManual) { const r = Math.max(0, total() - parseNum(cash.value) - xtra()); card.value = r ? money(r) : ""; }
     $("#cauto", body).textContent = cardManual ? "" : "· qolgani avtomatik";
   };
   cash.addEventListener("input", () => { autoCard(); calc(); });
   disc.addEventListener("input", () => { autoCard(); calc(); });
+  [trf, oth].forEach((i) => i.addEventListener("input", () => {
+    const max = Math.max(0, total() - (i === trf ? parseNum(oth.value) : parseNum(trf.value)));
+    if (parseNum(i.value) > max) i.value = max ? money(max) : "";
+    if (parseNum(cash.value) + xtra() > total()) cash.value = money(Math.max(0, total() - xtra()));
+    autoCard(); calc();
+  }));
   card.addEventListener("input", () => {
     cardManual = true;
-    const max = Math.max(0, total() - parseNum(cash.value));      // karta qolgan summadan oshmaydi
+    const max = Math.max(0, total() - parseNum(cash.value) - xtra());      // karta qolgan summadan oshmaydi
     if (parseNum(card.value) > max) card.value = max ? money(max) : "";
     autoCard(); calc();
   });
   $$("[data-f]", body).forEach((b) => (b.onclick = () => {
     const t = total();
-    if (b.dataset.f === "cash") { cash.value = money(t); cardManual = false; }
-    if (b.dataset.f === "card") { cash.value = ""; cardManual = false; }
+    const z = () => { trf.value = ""; oth.value = ""; };
+    if (b.dataset.f === "cash") { cash.value = money(t); cardManual = false; z(); }
+    if (b.dataset.f === "card") { cash.value = ""; cardManual = false; z(); }
     if (b.dataset.f === "rest") cardManual = false;
-    if (b.dataset.f === "debt") { cash.value = ""; card.value = ""; cardManual = true; }
+    if (b.dataset.f === "debt") { cash.value = ""; card.value = ""; cardManual = true; z(); }
     autoCard(); calc();
   }));
   cash.value = money(sub);
@@ -382,9 +397,9 @@ async function openPay() {
   let busy = false;
   const submit = async () => {
     if (busy) return;
-    const t = total(), c = parseNum(cash.value), k = parseNum(card.value);
-    if (k > t) return fail(new Error("Karta summasi umumiy summadan oshmasin"));
-    if (t - c - k > 0 && !customer) return fail(new Error("Qarzga sotish uchun xaridor tanlang"));
+    const t = total(), c = parseNum(cash.value), k = parseNum(card.value), tr = parseNum(trf.value), ot = parseNum(oth.value);
+    if (k + tr + ot > t) return fail(new Error("Karta, o'tkazma va boshqa to'lovlar umumiy summadan oshmasin"));
+    if (t - c - k - tr - ot > 0 && !customer) return fail(new Error("Qarzga sotish uchun xaridor tanlang"));
     busy = true;
     $("[data-ok]", m.el).disabled = true;
     const printReceipt = $("#pr1", body).checked, printLabels = $("#pr2", body).checked;
@@ -392,7 +407,7 @@ async function openPay() {
     try {
       const sale = await api("/api/sales", { method: "POST", body: { location: state.loc,
         items: cart.map((l) => ({ product_id: l.product_id, qty: l.qty, price: l.price })),
-        discount: sub - t, paid_cash: c, paid_card: k, customer_id: customer ? customer.id : null } });
+        discount: sub - t, paid_cash: c, paid_card: k, paid_transfer: tr, paid_other: ot, customer_id: customer ? customer.id : null } });
       m.close();
       toast(`Chek № ${sale.no} saqlandi${sale.change ? " · qaytim " + som(sale.change) : ""}${sale.debt ? " · qarz " + som(sale.debt) : ""}`, "ok");
       cart = []; customer = null; save(); renderCart();
@@ -404,7 +419,7 @@ async function openPay() {
   $("[data-ok]", m.el).onclick = submit;
   $("[data-c]", m.el).onclick = m.close;
   body.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === "F9") { e.preventDefault(); submit(); } });
-  withNumpad(m, "#cash, #card, #disc", submit);
+  withNumpad(m, "#cash, #card, #disc, #trf, #oth", submit);
 }
 
 function showChange(v) {

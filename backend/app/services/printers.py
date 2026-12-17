@@ -78,6 +78,10 @@ def receipt_bytes(sale, settings: dict, customer_debt: int | None = None) -> byt
         r.pair("  Naqd:", money(sale.paid_cash))
     if sale.paid_card:
         r.pair("  Karta:", money(sale.paid_card))
+    if sale.paid_transfer:
+        r.pair("  O'tkazma:", money(sale.paid_transfer))
+    if sale.paid_other:
+        r.pair("  Boshqa:", money(sale.paid_other))
     if sale.debt:
         r.pair("  Qarzga:", money(sale.debt), bold=True)
     if sale.customer and customer_debt is not None:
