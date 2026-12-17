@@ -103,12 +103,17 @@ async def push(request: Request, db: Session = Depends(get_db)):
         payload = json.loads(raw)
     except (OSError, ValueError):
         raise HTTPException(400, "Ma'lumot buzilgan")
-    before = replica.current_rev(db.connection())
-    stats = replica.apply(db, payload, local=False)
-    after = replica.current_rev(db.connection())
-    replica.mark_seen(db)
-    # before..after — faqat shu push natijasi: kompyuter uni qaytadan yuklab olmasligi uchun
-    return {"ok": True, "rev_before": before, "rev_after": after, **stats}
+    def _do():   # og'ir ish — alohida oqimda (server boshqa so'rovlarga javob berishda davom etadi)
+        from ..db import WRITE_LOCK
+        with WRITE_LOCK:
+            before = replica.current_rev(db.connection())
+            stats = replica.apply(db, payload, local=False)
+            after = replica.current_rev(db.connection())
+            replica.mark_seen(db)
+        # before..after — faqat shu push natijasi: kompyuter uni qaytadan yuklab olmasligi uchun
+        return {"ok": True, "rev_before": before, "rev_after": after, **stats}
+    from starlette.concurrency import run_in_threadpool
+    return await run_in_threadpool(_do)
 
 
 @router.get("/pull")

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import DebtPayment, Expense, Product, Sale, SaleItem, StockMove, User
 from ..security import admin_only, current_user, user_loc
-from .common import loc_check, period
+from .common import loc_check, period, seller_view
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -101,7 +101,7 @@ def dashboard(days: int = 14, location: str = "", db: Session = Depends(get_db),
     prods = list(db.scalars(select(Product).where(Product.is_active)))
     stk = (lambda p: p.wh_stock or 0) if loc == "sklad" else (lambda p: p.stock)
     low = sorted([p for p in prods if stk(p) <= p.min_stock], key=stk)
-    return {
+    out = {
         "today": _summary(db, t1, t2, loc),
         "yesterday": _summary(db, y1, t1, loc),
         "chart": _by_day(db, t1 - timedelta(days=days - 1), t2, loc),
@@ -113,6 +113,13 @@ def dashboard(days: int = 14, location: str = "", db: Session = Depends(get_db),
         "low": [{"id": p.id, "name": p.name, "unit": p.unit, "stock": float(stk(p)),
                  "min_stock": float(p.min_stock)} for p in low[:12]],
     }
+    if user.role != "admin":   # tannarx, foyda, ombor qiymati — faqat egasi
+        for t in (out["today"], out["yesterday"]):
+            t.pop("cost", None); t.pop("profit", None)
+        for x in out["top"]:
+            x.pop("profit", None)
+        out.pop("stock_value", None)
+    return out
 
 
 @router.get("/summary")

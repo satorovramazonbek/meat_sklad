@@ -7,11 +7,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import APP_MODE
-from ..db import get_db
+from ..db import get_db, locked
 from ..models import Product, Sale, SaleItem, StockMove, User
 from ..security import admin_only, current_user, loc_guard, no_keeper, user_loc
 from ..services import settings as st
-from .common import add_stock, customer_debt, customer_or_404, loc_check, period, sale_out, stock_of, to_qty
+from .common import add_stock, customer_debt, customer_or_404, loc_check, period, sale_out, seller_view, stock_of, to_qty
 
 router = APIRouter(prefix="/api/sales", tags=["sales"])
 
@@ -33,6 +33,7 @@ class SaleIn(BaseModel):
 
 
 @router.post("")
+@locked
 def create_sale(data: SaleIn, db: Session = Depends(get_db), user: User = Depends(no_keeper)):
     if not data.items:
         raise HTTPException(400, "Savatcha bo'sh")
@@ -100,7 +101,7 @@ def create_sale(data: SaleIn, db: Session = Depends(get_db), user: User = Depend
     out["change"] = change
     if customer:
         out["customer_debt"] = customer_debt(db, customer.id)
-    return out
+    return seller_view(user, out)
 
 
 @router.get("")
@@ -129,14 +130,16 @@ def list_sales(date_from: str | None = None, date_to: str | None = None, custome
 
 
 @router.get("/{sid}")
-def get_sale(sid: int, db: Session = Depends(get_db), _=Depends(current_user)):
+def get_sale(sid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
     s = db.get(Sale, sid)
     if not s:
         raise HTTPException(404, "Chek topilmadi")
+    if user.location and (s.location or "shop") != user.location:
+        raise HTTPException(403, "Bu chek boshqa joyga tegishli")
     out = sale_out(s, full=True)
     if s.customer_id:
         out["customer_debt"] = customer_debt(db, s.customer_id)
-    return out
+    return seller_view(user, out)
 
 
 class VoidIn(BaseModel):
@@ -144,6 +147,7 @@ class VoidIn(BaseModel):
 
 
 @router.post("/{sid}/void")
+@locked
 def void_sale(sid: int, data: VoidIn, db: Session = Depends(get_db), user: User = Depends(admin_only)):
     """Chekni bekor qilish: tovar omborga qaytadi, qarz yozuvi ham bekor bo'ladi."""
     s = db.get(Sale, sid, with_for_update={"of": Sale})

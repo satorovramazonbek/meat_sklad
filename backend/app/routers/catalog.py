@@ -9,7 +9,7 @@ from ..security import admin_only, current_user, intake_only, loc_guard
 from ..services import settings as st
 from ..services.barcode import parse_weight_code
 from ..config import ONLY_LOC
-from .common import add_stock, loc_check, product_out, to_qty
+from .common import add_stock, loc_check, product_out, seller_view, to_qty
 
 router = APIRouter(prefix="/api", tags=["catalog"])
 
@@ -74,9 +74,11 @@ class ProductIn(BaseModel):
 
 
 @router.get("/products")
-def products(q: str = "", category_id: int | None = None, active: bool = True,
-             db: Session = Depends(get_db), _=Depends(current_user)):
-    stmt = select(Product).where(Product.is_active == active)
+def products(q: str = "", category_id: int | None = None, active: bool = True, semi: bool | None = None,
+             all: bool = False, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    stmt = select(Product) if all else select(Product).where(Product.is_active == active)
+    if semi is not None:
+        stmt = stmt.where(Product.semi == semi)
     if q.strip():
         like = f"%{q.strip()}%"
         conds = [Product.name.ilike(like), Product.barcode == q.strip()]
@@ -85,7 +87,7 @@ def products(q: str = "", category_id: int | None = None, active: bool = True,
         stmt = stmt.where(or_(*conds))
     if category_id:
         stmt = stmt.where(Product.category_id == category_id)
-    return [product_out(p) for p in db.scalars(stmt.order_by(Product.name))]
+    return seller_view(user, [product_out(p) for p in db.scalars(stmt.order_by(Product.name))])
 
 
 @router.get("/products/next-plu")
@@ -94,7 +96,7 @@ def next_plu(db: Session = Depends(get_db), _=Depends(current_user)):
 
 
 @router.get("/products/scan/{code}")
-def scan(code: str, db: Session = Depends(get_db), _=Depends(current_user)):
+def scan(code: str, db: Session = Depends(get_db), user: User = Depends(current_user)):
     """Skaner kodi: tarozi yorlig'i (og'irlik bilan) yoki tovarning o'z shtrix-kodi / PLU."""
     code = code.strip()
     conf = st.get_all(db)
@@ -112,7 +114,7 @@ def scan(code: str, db: Session = Depends(get_db), _=Depends(current_user)):
         p = db.scalar(select(Product).where(Product.plu == plu)) if plu else None
         if p:
             qty = value / 1000 if p.unit == "kg" else value
-            return {"product": product_out(p), "qty": qty, "from_label": True}
+            return seller_view(user, {"product": product_out(p), "qty": qty, "from_label": True})
     p = db.scalar(select(Product).where(Product.barcode == code))
     if not p and code.isdigit() and len(code) <= 5:
         p = db.scalar(select(Product).where(Product.plu == int(code)))
@@ -121,12 +123,17 @@ def scan(code: str, db: Session = Depends(get_db), _=Depends(current_user)):
         return {"product": None, "weight": parsed[1] / 1000, "plu": parsed[0], "from_label": True}
     if not p:
         raise HTTPException(404, f"«{code}» kodli tovar topilmadi")
-    return {"product": product_out(p), "qty": None, "from_label": False}
+    return seller_view(user, {"product": product_out(p), "qty": None, "from_label": False})
 
 
 def _check_unique(db: Session, p: Product, data: ProductIn):
     if data.unit not in ("kg", "dona"):
         raise HTTPException(400, "O'lchov birligi kg yoki dona bo'lishi kerak")
+    if data.semi and data.unit != "dona":
+        raise HTTPException(400, "Yarim tayyor mahsulot faqat DONA hisobida yuritiladi va sotiladi")
+    if p.id and bool(p.semi) != bool(data.semi) and db.scalar(
+            select(func.count(StockMove.id)).where(StockMove.product_id == p.id, StockMove.kind == "produce")):
+        raise HTTPException(400, "Tayyorlash tarixi bor mahsulotning «yarim tayyor» belgisini o'zgartirib bo'lmaydi")
     if not data.name.strip():
         raise HTTPException(400, "Tovar nomini kiriting")
     # Bir xil tovar ikkinchi marta yaratilmasin — yana kelsa, mavjudiga kirim qilinadi

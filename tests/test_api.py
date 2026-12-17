@@ -103,22 +103,27 @@ def run():
         r = c.post("/api/stock/in", headers=H, json={"product_id": beef["id"], "qty": 10, "cost_price": 150000, "price": 210000}); ok(r)
         assert r.json()["price"] == 210000 and r.json()["stock"] == b0["stock"] + 10, r.json()
         ok(c.put(f"/api/products/{beef['id']}", headers=H, json={**{k: r.json()[k] for k in ("name", "unit", "price", "cost_price", "plu")}, "category_id": cat["id"]}))
-        # Tayyorlash: 2 kg mol go'shti -> 3 kg katlet
-        kat = c.post("/api/products", headers=H, json={"name": "Katlet", "unit": "kg", "price": 120000}).json()
+        # Tayyorlash: 2 kg mol go'shti -> 30 dona katlet (yarim tayyor — faqat dona)
+        assert c.post("/api/products", headers=H, json={"name": "Katlet kg", "unit": "kg", "price": 1, "semi": True}).status_code == 400
+        kat = c.post("/api/products", headers=H, json={"name": "Katlet", "unit": "dona", "price": 12000, "semi": True}).json()
         before = r.json()["stock"]
         bp = c.get("/api/products", headers=H).json()
-        r = c.post("/api/stock/produce", headers=H, json={"output_id": kat["id"], "output_qty": 3, "inputs": [{"product_id": beef["id"], "qty": 2}]}); ok(r)
+        r = c.post("/api/stock/produce", headers=H, json={"output_id": kat["id"], "output_qty": 30, "inputs": [{"product_id": beef["id"], "qty": 2}]}); ok(r)
         bc = next(x for x in bp if x["id"] == beef["id"])["cost_price"]
-        assert r.json()["unit_cost"] == int(2 * bc / 3) and r.json()["product"]["stock"] == 3, (bc, r.json())
+        assert abs(r.json()["unit_cost"] - 2 * bc / 30) <= 1 and r.json()["product"]["stock"] == 30, (bc, r.json())
+        assert r.json()["product"]["price"] == 12000   # sotuv narxi tayyorlashda o'zgarmaydi
         bp = c.get("/api/products", headers=H).json()
         assert next(x for x in bp if x["id"] == beef["id"])["stock"] == before - 2
         mv = c.get(f"/api/stock/moves?kind=produce", headers=H).json()
-        assert {m["note"] for m in mv} == {"Katlet uchun olindi", "Tayyorlandi: Mol go'shti 2 kg"}, mv
+        assert sorted(m["note"].split(" (")[0] for m in mv) == ["Katlet uchun olindi", "Tayyorlandi"], mv
         assert c.post("/api/stock/produce", headers=H, json={"output_id": kat["id"], "output_qty": 1, "inputs": [{"product_id": beef["id"], "qty": 9999}]}).status_code == 400
         assert c.post("/api/stock/produce", headers=H, json={"output_id": kat["id"], "output_qty": 1, "inputs": [{"product_id": kat["id"], "qty": 1}]}).status_code == 400
+        assert c.post("/api/stock/produce", headers=H, json={"output_id": beef["id"], "output_qty": 1, "inputs": [{"product_id": kat["id"], "qty": 1}]}).status_code == 400
+        assert c.post("/api/stock/produce", headers=H, json={"output_id": kat["id"], "output_qty": 1.5, "inputs": [{"product_id": beef["id"], "qty": 1}]}).status_code == 400
         assert c.post("/api/stock/produce", headers=H2, json={"output_id": kat["id"], "output_qty": 1, "inputs": [{"product_id": beef["id"], "qty": 1}]}).status_code == 403
-        r = c.post("/api/sales", headers=H, json={"items": [{"product_id": kat["id"], "qty": 1.5}], "paid_cash": 180000}); ok(r)
-        assert r.json()["total"] == 180000
+        assert c.post("/api/sales", headers=H, json={"items": [{"product_id": kat["id"], "qty": 1.5}], "paid_cash": 18000}).status_code == 400
+        r = c.post("/api/sales", headers=H, json={"items": [{"product_id": kat["id"], "qty": 2}], "paid_cash": 24000}); ok(r)
+        assert r.json()["total"] == 24000
         # Telegram tokensiz WebApp kirishi 503
         assert c.post("/api/auth/telegram", json={"init_data": "x"}).status_code == 503
     print("OK: barcha tekshiruvlar o'tdi")

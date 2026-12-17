@@ -29,7 +29,7 @@ def run():
         assert sk["kind_text"] == "Do'konga berildi" and "Do'konga 25 kg berildi" in sk["note"] and sk["receiver"] == "Ali", sk
         assert sh["kind_text"] == "Skladdan keldi" and sh["qty"] == 25, sh
         # Tayyorlash: 1 kg go'sht -> 20 katlet; tannarx avtomatik 125000/20 = 6250
-        kat = c.post("/api/products", headers=H, json={"name": "Katlet", "unit": "dona", "price": 15000}).json()
+        kat = c.post("/api/products", headers=H, json={"name": "Katlet", "unit": "dona", "price": 15000, "semi": True}).json()
         r = c.post("/api/stock/produce", headers=H, json={"output_id": kat["id"], "output_qty": 20, "location": "shop",
                                                          "inputs": [{"product_id": beef["id"], "qty": 1}]}); ok(r)
         assert r.json()["unit_cost"] == 6250 and r.json()["product"]["stock"] == 20, r.json()

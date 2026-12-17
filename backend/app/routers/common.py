@@ -59,6 +59,24 @@ def product_out(p: Product) -> dict:
             "low": p.stock <= p.min_stock}
 
 
+def seller_view(user: User, rows):
+    """Sotuvchi tannarx/foydani ko'rmaydi (interfeysda yashirin edi, endi API'da ham)."""
+    if user.role != "seller":
+        return rows
+    def strip(d):
+        if isinstance(d, dict):
+            for k in ("cost_price", "cost", "profit", "sum", "stock_value"):
+                d.pop(k, None)
+            for v in d.values():
+                if isinstance(v, (dict, list)):
+                    strip(v)
+        elif isinstance(d, list):
+            for v in d:
+                strip(v)
+        return d
+    return strip(rows)
+
+
 def customer_debt(db: Session, customer_id: int, until: datetime | None = None) -> int:
     q1 = select(func.coalesce(func.sum(Sale.debt), 0)).where(Sale.customer_id == customer_id,
                                                              Sale.status == "done")

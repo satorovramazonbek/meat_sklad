@@ -13,7 +13,7 @@ export default {
     el.innerHTML = `<div class="card"><div class="card-h" style="flex-wrap:wrap">
       <input class="input" type="date" id="d1" style="width:auto" value="${daysAgo(29)}"><span class="muted">—</span><input class="input" type="date" id="d2" style="width:auto" value="${today()}">
       <select class="input" id="k" style="width:auto"><option value="">Barcha harakatlar</option><option value="in" selected>Kirim</option><option value="writeoff">Hisobdan chiqarish</option>
-        <option value="adjust">Inventarizatsiya</option><option value="transfer">${giveMode() ? "Do'konga berilgan" : "Ko'chirish"}</option><option value="produce">Tayyorlash (katlet va h.k.)</option><option value="sale">Sotuv</option><option value="void">Bekor qilingan sotuv</option></select>
+        <option value="adjust">Inventarizatsiya</option><option value="transfer">${giveMode() ? "Do'konga berilgan" : "Ko'chirish"}</option><option value="produce">Tayyorlash (kotlet va h.k.)</option><option value="produce_void">Tayyorlash bekor qilingan</option><option value="sale">Sotuv</option><option value="void">Bekor qilingan sotuv</option></select>
       <span class="sp"></span>${kp ? "" : `<button class="btn" id="wo">${icon("minus")} Hisobdan chiqarish</button>`}</div>
       <div id="sum" style="padding:12px 18px" class="muted"></div><div class="table-wrap" id="list"></div></div>`;
     ["#d1", "#d2", "#k"].forEach((s) => ($(s, el).onchange = load));

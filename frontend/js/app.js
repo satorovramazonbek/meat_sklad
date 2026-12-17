@@ -12,6 +12,7 @@ const PAGES = {
   sales: { title: "Sotuvlar", short: "Sotuvlar", icon: "receipt", loc: true, load: () => import("./pages/sales.js") },
   products: { title: "Tovarlar", short: "Tovarlar", icon: "box", loc: true, load: () => import("./pages/products.js") },
   stock: { title: "Kirim, chiqim, ko'chirish", short: "Kirim", icon: "in", intake: true, write: true, loc: true, load: () => import("./pages/stock.js") },
+  production: { title: "Ishlab chiqarish", short: "Ishlab ch.", icon: "meat", intake: true, loc: true, load: () => import("./pages/production.js") },
   expenses: { title: "Xarajatlar", short: "Xarajat", icon: "wallet", intake: true, loc: true, load: () => import("./pages/expenses.js") },
   customers: { title: "Xaridorlar va qarzlar", short: "Xaridorlar", icon: "users", load: () => import("./pages/customers.js") },
   labels: { title: "Yorliq / shtrix-kod", short: "Yorliq", icon: "barcode", write: true, load: () => import("./pages/labels.js") },
@@ -22,7 +23,7 @@ const MOBILE_NAV = () => {
   const r = state.user.role;
   const main = r === "admin" ? ["dashboard", "reports", "sales", "products"]
     : r === "manager" ? ["dashboard", "pos", "stock", "products"]
-    : r === "keeper" ? ["stock", "expenses", "products"]
+    : r === "keeper" ? ["stock", "production", "expenses", "products"]
     : ["pos", "sales", "customers", "products"];
   return main.filter(allowed).concat("more");
 };
@@ -142,7 +143,7 @@ function renderSetup(root) {
   };
 }
 
-const KEEPER_PAGES = ["stock", "expenses", "products", "settings"];   // omborchi: kirim, xarajat, tovarlar
+const KEEPER_PAGES = ["stock", "production", "expenses", "products", "settings"];   // omborchi: kirim, xarajat, tovarlar
 const allowed = (k) => PAGES[k] && (!PAGES[k].admin || isAdmin()) && (!PAGES[k].staff || canStock())
   && (!PAGES[k].intake || canIntake()) && (!isKeeper() || KEEPER_PAGES.includes(k)) && !(PAGES[k].write && state.readOnly);
 

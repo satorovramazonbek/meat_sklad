@@ -189,3 +189,28 @@ class Expense(Synced, Base):
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, index=True)
     user: Mapped[User | None] = relationship(lazy="joined")
+
+
+class Production(Synced, Base):
+    """Ishlab chiqarish (yarim tayyor mahsulot tayyorlash) operatsiyasi.
+    Xom ashyo chiqimi va tayyor mahsulot kirimi — shu yozuvning uid'i `ref` bo'lgan StockMove'lar."""
+    __tablename__ = "productions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    no: Mapped[str] = mapped_column(String(20), default="")
+    output_id: Mapped[int | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"), index=True)
+    output_name: Mapped[str] = mapped_column(String(120), default="")
+    output_qty: Mapped[Decimal] = mapped_column(QTY, default=0)
+    total_cost: Mapped[int] = mapped_column(BigInteger, default=0)    # sarflangan xom ashyo qiymati
+    unit_cost: Mapped[int] = mapped_column(BigInteger, default=0)     # 1 dona tannarxi
+    price: Mapped[int] = mapped_column(BigInteger, default=0)         # o'sha paytdagi sotuv narxi (o'zgarmaydi)
+    location: Mapped[str] = mapped_column(String(10), default="shop")
+    note: Mapped[str] = mapped_column(String(255), default="")
+    status: Mapped[str] = mapped_column(String(10), default="done")    # done | void
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, index=True)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    void_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    void_reason: Mapped[str] = mapped_column(String(255), default="")
+    output: Mapped[Product | None] = relationship(lazy="joined")
+    user: Mapped[User | None] = relationship(lazy="joined", foreign_keys=[user_id])
+    void_user: Mapped[User | None] = relationship(lazy="joined", foreign_keys=[void_user_id])

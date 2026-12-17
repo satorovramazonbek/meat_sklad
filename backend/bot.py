@@ -498,7 +498,7 @@ def on_callback(chat: int, user, data: str):
         action = w.get("action", "sell")
         s["wait"] = {"step": "qty", "action": action, "product": p}
         hint = {"sell": f"Narx: {money(p['price'])}/{'kg' if p['unit'] == 'kg' else 'dona'}. Boshqa narxda sotish uchun: <i>2,5 75000</i>",
-                "in": f"Tannarxni ham yozish mumkin: <i>50 68000</i> (hozir {money(p['cost_price'] or 0)})",
+                "in": f"Tannarxni ham yozish mumkin: <i>50 68000</i> (hozir {money(p.get('cost_price') or 0)})",
                 "move": ""}[action]
         return send(chat, f"<b>{h(p['name'])}</b> — {LOCS[s['loc']]}da {qty(stock_of(p, s['loc']), p['unit'])}\n"
                           f"Miqdorni yozing ({'kg yoki gramm: 1,5 / 500g' if p['unit'] == 'kg' else 'dona'}).\n{hint}")

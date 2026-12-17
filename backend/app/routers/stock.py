@@ -5,17 +5,18 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..db import get_db
+from ..db import WRITE_LOCK, get_db, locked
 from ..models import LOCATIONS, Product, StockMove, User, new_uid
 from ..services import settings as st
 from ..security import current_user, intake_only, loc_guard, staff_only, user_loc
 from ..config import ONLY_LOC
-from .common import add_stock, loc_check, period, product_out, stock_of, to_qty
+from .common import add_stock, loc_check, period, product_out, seller_view, stock_of, to_qty
 
 router = APIRouter(prefix="/api/stock", tags=["stock"])
 
 KINDS = {"in": "Kirim", "sale": "Sotuv", "void": "Bekor qilingan sotuv", "writeoff": "Hisobdan chiqarish",
-         "adjust": "Inventarizatsiya", "transfer": "Ko'chirish", "produce": "Tayyorlash"}
+         "adjust": "Inventarizatsiya", "transfer": "Ko'chirish", "produce": "Tayyorlash",
+         "produce_void": "Tayyorlash bekor qilindi"}
 
 
 class StockIn(BaseModel):
@@ -74,6 +75,7 @@ def _product(db: Session, pid: int) -> Product:
 
 
 @router.post("/in")
+@locked
 def stock_in(data: StockIn, db: Session = Depends(get_db), user: User = Depends(intake_only)):
     p = _product(db, data.product_id)
     q = to_qty(data.qty, p.unit)
@@ -99,6 +101,7 @@ def stock_in(data: StockIn, db: Session = Depends(get_db), user: User = Depends(
 
 
 @router.post("/writeoff")
+@locked
 def write_off(data: WriteOff, db: Session = Depends(get_db), user: User = Depends(staff_only)):
     p = _product(db, data.product_id)
     q = to_qty(data.qty, p.unit)
@@ -114,6 +117,7 @@ def write_off(data: WriteOff, db: Session = Depends(get_db), user: User = Depend
 
 
 @router.post("/adjust")
+@locked
 def adjust(data: Adjust, db: Session = Depends(get_db), user: User = Depends(staff_only)):
     p = _product(db, data.product_id)
     actual = to_qty(data.actual, p.unit)
@@ -131,6 +135,7 @@ def adjust(data: Adjust, db: Session = Depends(get_db), user: User = Depends(sta
 
 
 @router.post("/transfer")
+@locked
 def transfer(data: TransferIn, db: Session = Depends(get_db), user: User = Depends(staff_only)):
     """Ko'chirish: odatda skladdan do'konga. Ikki harakat bitta `ref` bilan bog'lanadi."""
     p = _product(db, data.product_id)
@@ -171,52 +176,14 @@ def transfer(data: TransferIn, db: Session = Depends(get_db), user: User = Depen
 
 @router.post("/produce")
 def produce(data: ProduceIn, db: Session = Depends(get_db), user: User = Depends(intake_only)):
-    """Xom ashyo qoldiqdan ayiriladi («Katlet uchun olindi»), tayyor mahsulot qoldig'iga qo'shiladi.
-    Hammasi bitta `ref` bilan bog'lanadi; tayyor mahsulot tannarxi — sarflangan xom ashyo qiymatidan."""
-    loc = loc_check(data.location)
-    loc_guard(user, loc)
-    out = _product(db, data.output_id)
-    oq = to_qty(data.output_qty, out.unit)
-    if oq <= 0:
-        raise HTTPException(400, f"Qancha {out.name} tayyorlanganini kiriting")
-    if not data.inputs:
-        raise HTTPException(400, "Nimadan tayyorlanganini kiriting (masalan, mol go'shti 2 kg)")
-    allow_neg = st.get_all(db).get("allow_negative_stock")
-    used, seen = [], set()
-    for it in data.inputs:
-        p = _product(db, it.product_id)
-        if p.id == out.id:
-            raise HTTPException(400, "Mahsulot o'zidan tayyorlanmaydi")
-        if p.id in seen:
-            raise HTTPException(400, f"«{p.name}» ikki marta yozilgan")
-        seen.add(p.id)
-        q = to_qty(it.qty, p.unit)
-        if q <= 0:
-            raise HTTPException(400, f"«{p.name}» miqdorini kiriting")
-        if q > stock_of(p, loc) and not allow_neg:
-            raise HTTPException(400, f"«{p.name}» {LOCATIONS[loc]}da yetarli emas: qoldiq {float(stock_of(p, loc)):g}")
-        used.append((p, q))
-    ref = new_uid()
-    note = data.note.strip()
-    total = Decimal(0)
-    for p, q in used:
-        total += q * p.cost_price
-        add_stock(p, loc, -q)
-        db.add(StockMove(product_id=p.id, kind="produce", qty=-q, cost_price=p.cost_price, ref=ref, user_id=user.id,
-                         location=loc, note=f"{out.name} uchun olindi" + (f" · {note}" if note else "")))
-    unit_cost = int(total / oq)
-    if data.unit_cost is not None:
-        if data.unit_cost < 0:
-            raise HTTPException(400, "Tannarx manfiy bo'lmasin")
-        unit_cost = int(data.unit_cost)
-    old = max(Decimal(out.stock) + Decimal(out.wh_stock or 0), Decimal(0))
-    out.cost_price = int(((old * out.cost_price) + oq * unit_cost) / (old + oq))
-    add_stock(out, loc, oq)
-    src = ", ".join(f"{p.name} {float(q):g} {'kg' if p.unit == 'kg' else 'dona'}" for p, q in used)
-    db.add(StockMove(product_id=out.id, kind="produce", qty=oq, cost_price=unit_cost, ref=ref, user_id=user.id,
-                     location=loc, note=f"Tayyorlandi: {src}" + (f" · {note}" if note else "")))
-    db.commit()
-    return {"product": product_out(out), "unit_cost": unit_cost, "total_cost": int(total)}
+    """Eski manzil (bot va eski sahifalar uchun) — Ishlab chiqarish moduliga yo'naltiriladi."""
+    from .productions import InputIn, ProductionIn, create_production
+    with WRITE_LOCK:
+        pr = create_production(db, user, ProductionIn(output_id=data.output_id, output_qty=data.output_qty,
+                                                      inputs=[InputIn(product_id=i.product_id, qty=i.qty) for i in data.inputs],
+                                                      location=data.location, note=data.note, unit_cost=data.unit_cost))
+        return {"product": product_out(db.get(Product, pr.output_id)), "unit_cost": pr.unit_cost,
+                "total_cost": pr.total_cost, "production_id": pr.id, "no": pr.no}
 
 
 def _kind_text(m) -> str:
@@ -240,10 +207,10 @@ def moves(product_id: int | None = None, kind: str = "", location: str = "", dat
     if location:
         stmt = stmt.where(StockMove.location == loc_check(location))
     rows = db.scalars(stmt.order_by(StockMove.created_at.desc(), StockMove.id.desc()).limit(min(limit, 5000)))
-    return [{"id": m.id, "created_at": m.created_at.isoformat(timespec="seconds"),
+    return seller_view(user, [{"id": m.id, "created_at": m.created_at.isoformat(timespec="seconds"),
              "product_id": m.product_id, "product": m.product.name, "unit": m.product.unit,
              "kind": m.kind, "kind_text": _kind_text(m), "qty": float(m.qty),
              "location": m.location or "shop", "location_text": LOCATIONS.get(m.location or "shop"),
              "cost_price": m.cost_price, "sum": int(abs(m.qty) * m.cost_price),
              "supplier": m.supplier, "receiver": m.supplier if m.kind == "transfer" else "", "note": m.note, "sale_id": m.sale_id, "sale_no": m.sale.no if m.sale else None,
-             "user": (m.user.full_name or m.user.username) if m.user else ""} for m in rows]
+             "user": (m.user.full_name or m.user.username) if m.user else ""} for m in rows])

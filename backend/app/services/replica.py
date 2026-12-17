@@ -13,10 +13,10 @@ from decimal import Decimal
 from sqlalchemy import event, func, inspect, select, text
 from sqlalchemy.orm import Session
 
-from ..models import (Category, Customer, DebtPayment, Expense, Product, Sale, SaleItem, Setting, StockMove,
-                      Tombstone, User, new_uid)
+from ..models import (Category, Customer, DebtPayment, Expense, Product, Production, Sale, SaleItem, Setting,
+                      StockMove, Tombstone, User, new_uid)
 
-ORDER = [User, Category, Customer, Product, Setting, Sale, SaleItem, StockMove, DebtPayment, Expense]
+ORDER = [User, Category, Customer, Product, Setting, Sale, SaleItem, StockMove, DebtPayment, Expense, Production]
 BY_TABLE = {m.__tablename__: m for m in ORDER}
 SKIP_COLS = {"id", "rev"}
 DERIVED = {Product: {"stock", "wh_stock"}}          # sinxron qilinmaydi va "o'zgarish" hisoblanmaydi
@@ -166,6 +166,12 @@ def _free_plu(db: Session) -> int:
 
 
 def apply(db: Session, payload: dict, *, local: bool) -> dict:
+    from ..db import WRITE_LOCK
+    with WRITE_LOCK:   # sinxron qoldiqni qayta hisoblaydi — shu paytda sotuv/kirim kutib turadi
+        return _apply(db, payload, local=local)
+
+
+def _apply(db: Session, payload: dict, *, local: bool) -> dict:
     """payload'ni bazaga yozadi. local=True — kompyuter serverdan olganini yozmoqda (qayta yubormaslik uchun rev o'zgarmaydi)."""
     db.info["keep_ts"] = True
     if local:

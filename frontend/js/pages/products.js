@@ -129,37 +129,45 @@ export function stockDialog(p, kind, done) {
   withNumpad(m, "[name=qty], [name=cost_price]", ok);
 }
 
-async function editProduct(p, barcode = "") {
+// opts.semi — «Ishlab chiqarish → Yarim tayyor mahsulotlar»dan: faqat dona, kelgan miqdor yo'q; opts.done — saqlangach
+export async function editProduct(p, barcode = "", opts = {}) {
+  const semiMode = !!(opts.semi || p?.semi);
   if (!cats.length) cats = await api("/api/categories");
   const plu = p ? p.plu : (await api("/api/products/next-plu")).plu;
   const body = h(`<form class="stack">
     <div class="field"><label>Nomi</label><input class="input" name="name" required value="${esc(p?.name || "")}"></div>
     <div class="grid g2">
       <div class="field"><label>Kategoriya</label><select class="input" name="category_id"><option value="">—</option>${cats.map((c) => `<option value="${c.id}" ${p?.category_id === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
-      <div class="field"><label>O'lchov birligi</label><div class="seg" id="unit"><button type="button" data-u="kg">Kilogramm (kg / gramm)</button><button type="button" data-u="dona">Dona</button></div></div>
+      <div class="field ${semiMode ? "hidden" : ""}"><label>O'lchov birligi</label><div class="seg" id="unit"><button type="button" data-u="kg">Kilogramm (kg / gramm)</button><button type="button" data-u="dona">Dona</button></div></div>
       <div class="field"><label>Sotish narxi (1 <span class="un">kg</span>)</label><input class="input" name="price" data-money value="${money(p?.price || 0)}"></div>
-      <div class="field"><label>Tannarx (1 <span class="un">kg</span>)</label><input class="input" name="cost_price" data-money value="${money(p?.cost_price || 0)}"></div>
+      ${semiMode ? `<div class="field"><label>Tannarx</label><div class="input" style="background:none;color:var(--muted)">${p ? money(p.cost_price) + " so'm · " : ""}tayyorlashda xom ashyodan hisoblanadi</div>
+        <input type="hidden" name="cost_price" value="${p?.cost_price || 0}"></div>`
+      : `<div class="field"><label>Tannarx (1 <span class="un">kg</span>)</label><input class="input" name="cost_price" data-money value="${money(p?.cost_price || 0)}"></div>`}
       <div class="field"><label>Minimal qoldiq (ogohlantirish)</label><input class="input" name="min_stock" inputmode="decimal" value="${p?.min_stock ?? 10}"></div>
-      <label class="check" style="grid-column:1/-1"><input type="checkbox" name="semi" ${p?.semi ? "checked" : ""}> <span><b>Yarim tayyor mahsulot</b> (katlet, qiyma, manti ...) —
-        o'zi kelmaydi, do'kondagi xom ashyodan «Tayyorlash» orqali qilinadi</span></label>
+      <label class="check ${semiMode && !p ? "hidden" : ""}" style="grid-column:1/-1"><input type="checkbox" name="semi" ${semiMode ? "checked" : ""}> <span><b>Yarim tayyor mahsulot</b> (kotlet, qiyma ...) —
+        faqat DONA, o'zi kelmaydi: do'kondagi xom ashyodan «Ishlab chiqarish» orqali tayyorlanadi</span></label>
       ${p ? "" : `<div class="field arr"><label>Hozir kelgan miqdor (<span class="un">kg</span>)</label><input class="input" name="initial_stock" inputmode="decimal" value="0"></div>
       <div class="field arr"><label>Qayerga keldi</label>${oneLoc() || state.user.location
         ? `<div class="input" style="background:none"><span class="badge loc-${oneLoc() || state.user.location}">${locName(oneLoc() || state.user.location)}</span></div>`
         : `<div class="seg" id="nloc">${["shop", "sklad"].map((l) => `<button type="button" data-l="${l}" class="${state.loc === l ? "on" : ""}">${locName(l)}</button>`).join("")}</div>`}</div>`}
       <div class="field"><label>PLU (tarozi/yorliq kodi)</label><input class="input" name="plu" type="number" min="1" max="99999" value="${plu}"></div>
-      <input type="hidden" name="barcode" value="${esc(p?.barcode || barcode)}">
+      <div class="field"><label>Shtrix-kod (ixtiyoriy)</label><input class="input" name="barcode" data-scan inputmode="numeric" autocomplete="off" value="${esc(p?.barcode || barcode)}" placeholder="skaner bilan o'qiting"></div>
     </div>
     <div id="dup"></div>
     ${p ? `<label class="check"><input type="checkbox" name="is_active" ${p.is_active ? "checked" : ""}> Faol (sotuvda)</label>` : ""}</form>`);
-  const m = modal({ title: p ? "Tovarni tahrirlash" : "Yangi tovar", body, size: "wide",
+  const m = modal({ title: p ? (semiMode ? "Yarim tayyor mahsulotni tahrirlash" : "Tovarni tahrirlash") : (semiMode ? "Yangi yarim tayyor mahsulot" : "Yangi tovar"), body, size: "wide",
     foot: `<button class="btn" data-c>Bekor</button><button class="btn primary" data-ok>Saqlash</button>` });
   $$("[data-money]", body).forEach(moneyInput);
-  let unit = p?.unit || "kg";
+  let unit = semiMode ? "dona" : p?.unit || "kg";
   const setU = (u) => { unit = u; $$("#unit button", body).forEach((b) => b.classList.toggle("on", b.dataset.u === u)); $$(".un", body).forEach((s) => (s.textContent = unitName(u))); };
   $$("#unit button", body).forEach((b) => (b.onclick = () => setU(b.dataset.u)));
   setU(unit);
   let nloc = oneLoc() || state.user.location || state.loc;
-  const semiU = () => $$(".arr", body).forEach((x) => x.classList.toggle("hidden", body.semi.checked));
+  const semiU = () => {   // yarim tayyor: faqat dona, kelgan miqdor yo'q
+    $$(".arr", body).forEach((x) => x.classList.toggle("hidden", body.semi.checked));
+    if (body.semi.checked) setU("dona");
+    $("#unit", body).closest(".field").classList.toggle("hidden", body.semi.checked);
+  };
   body.semi.onchange = semiU; semiU();
   $$("#nloc button", body).forEach((b) => (b.onclick = () => { nloc = b.dataset.l; $$("#nloc button", body).forEach((x) => x.classList.toggle("on", x === b)); }));
   // Shu nomli tovar bor bo'lsa — yangisini yaratmasdan, mavjudiga kirim / tahrir
@@ -188,7 +196,7 @@ async function editProduct(p, barcode = "") {
     if (d.semi) d.initial_stock = 0;
     try {
       await api(p ? `/api/products/${p.id}` : "/api/products", { method: p ? "PUT" : "POST", body: d });
-      m.close(); toast("Saqlandi", "ok"); load();
+      m.close(); toast("Saqlandi", "ok"); opts.done ? opts.done() : load();
     } catch (e) { fail(e); }
   };
   $("[data-ok]", m.el).onclick = ok;
@@ -289,24 +297,31 @@ export async function produceDialog(out, done) {
   const semis = products.filter((x) => x.semi), raws = products.filter((x) => !x.semi);
   const optOf = (list) => (sel) => list.map((x) => `<option value="${x.id}" ${x.id === sel ? "selected" : ""}>${esc(x.name)} — qoldiq ${qty(stk(x, loc), x.unit)}</option>`).join("");
   let first = null;   // xom ashyo kartasidan ochilsa (masalan, Mol go'shti) — u xom ashyo bo'ladi, tayyor mahsulot emas
-  if (out && !out.semi && semis.length) { first = out; out = null; }
-  const optOut = optOf(semis.length ? semis : products), optIn = optOf(raws.concat(semis));
+  if (out && !out.semi) { first = out; out = null; }
+  if (!semis.length) {
+    const mm = modal({ title: "Ishlab chiqarish", body: `<div class="stack"><p style="margin:0">Hali yarim tayyor mahsulot yo'q.</p>
+      <p class="muted" style="margin:0">Avval <b>Ishlab chiqarish → Yarim tayyor mahsulotlar</b> bo'limida mahsulotni (masalan, Kotlet) nomi va sotuv narxi bilan yarating.</p></div>`,
+      foot: `<a class="btn primary" href="#/production">Yarim tayyor mahsulotlar</a>` });
+    $("a", mm.el).onclick = () => mm.close();
+    return;
+  }
+  const optOut = optOf(semis), optIn = optOf(raws.concat(semis));
   const opt = (sel) => products.map((x) => `<option value="${x.id}" ${x.id === sel ? "selected" : ""}>${esc(x.name)} — qoldiq ${qty(stk(x, loc), x.unit)}</option>`).join("");
   const body = h(`<form class="stack">
     <div class="muted">Do'kondagi xom ashyodan tayyorlangan mahsulot. Xom ashyo qoldiqdan «… uchun olindi» deb ayiriladi,
       tayyor mahsulot qoldig'iga qo'shiladi va o'z narxida sotiladi.</div>
     <div class="grid g2">
       <div class="field"><label>Nima tayyorlandi (yarim tayyor mahsulot)</label><select class="input" name="out">${optOut(out?.id)}</select>
-        <span class="faint" style="font-size:.82rem">${semis.length ? "Ro'yxatda yo'qmi? Tovarlar → Yangi tovar → «Yarim tayyor» belgisi bilan oldindan qo'shing." : "Yarim tayyor mahsulotlar belgilanmagan — barcha tovarlar ko'rsatilmoqda."}</span></div>
-      <div class="field"><label>Qancha tayyorlandi (<span id="ou">kg</span>)</label><input class="input big" name="oq" inputmode="decimal" required></div>
+        <span class="faint" style="font-size:.82rem">Ro'yxatda yo'qmi? Ishlab chiqarish → Yarim tayyor mahsulotlar bo'limida oldindan qo'shing.</span></div>
+      <div class="field"><label>Qancha tayyorlandi (<span id="ou">kg</span>)</label><input class="input big" name="oq" inputmode="numeric" required placeholder="dona"></div>
     </div>
     <div class="field"><label>Nimadan tayyorlandi (xom ashyo)</label><div class="stack" id="ins"></div>
       <div><button type="button" class="btn sm" id="addin">${icon("plus")} Xom ashyo qo'shish</button></div></div>
     <div class="card pad" style="box-shadow:none;background:var(--surface-2)" id="calc"></div>
     <div class="field"><label>1 <span id="cu">kg</span> tannarxi (xom ashyodan hisoblandi, o'zgartirish mumkin)</label><input class="input" name="uc" inputmode="numeric"></div>
     <div class="field"><label>Izoh (ixtiyoriy)</label><input class="input" name="note" placeholder="Masalan: katlet 30 dona"></div></form>`);
-  const m = modal({ title: `Tayyorlash — ${locName(loc)}`, body, size: "wide",
-    foot: `<button class="btn" data-c>Bekor</button><button class="btn primary" data-ok>${icon("check")} Saqlash</button>` });
+  const m = modal({ title: `Ishlab chiqarish — ${locName(loc)}`, body, size: "wide",
+    foot: `<button class="btn" data-c>Bekor</button><button class="btn primary" data-ok>${icon("check")} Tasdiqlash</button>` });
   const byId = (id) => products.find((x) => x.id === Number(id));
   const raw = first || raws.find((x) => /mol go.?sht/i.test(x.name) && x.id !== out?.id) || raws.find((x) => x.id !== out?.id) || products.find((x) => x.id !== out?.id);
   const addRow = (pid) => {
@@ -343,11 +358,11 @@ export async function produceDialog(out, done) {
   const ok = async () => {
     const o = byId(body.out.value), ins = rows().filter((x) => x.q > 0);
     try {
-      const r = await api("/api/stock/produce", { method: "POST", body: { output_id: o.id, output_qty: parseNum(body.oq.value), location: loc,
+      const r = await api("/api/productions", { method: "POST", body: { output_id: o.id, output_qty: parseNum(body.oq.value), location: loc,
         inputs: ins.map((x) => ({ product_id: x.p.id, qty: x.q })), note: body.note.value,
         unit_cost: body.uc.value.trim() ? Math.round(parseNum(body.uc.value)) : null } });
       m.close();
-      toast(`${o.name}: +${qty(parseNum(body.oq.value), o.unit)} tayyorlandi (${ins.map((x) => `${x.p.name} ${qty(x.q, x.p.unit)}`).join(", ")} olindi)`, "ok");
+      toast(`№ ${r.no}: ${o.name} +${qty(parseNum(body.oq.value), o.unit)} tayyorlandi (${ins.map((x) => `${x.p.name} ${qty(x.q, x.p.unit)}`).join(", ")} olindi)`, "ok");
       done && done(r);
     } catch (e) { fail(e); }
   };

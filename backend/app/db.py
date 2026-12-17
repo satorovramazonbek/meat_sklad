@@ -27,6 +27,23 @@ if _is_sqlite:
         cur.execute("PRAGMA busy_timeout=15000")
         cur.close()
 
+# Qoldiqni o'zgartiradigan amallar (sotuv, kirim, tayyorlash, sinxron ...) navbat bilan bajariladi:
+# qoldiq Python'da hisoblanib yoziladi — ikki so'rov bir vaqtda o'qisa, biri ikkinchisini bosib ketardi.
+# Server ham, kompyuter ham bitta jarayon (workers=1), shuning uchun jarayon ichidagi qulf yetarli.
+import threading as _threading
+WRITE_LOCK = _threading.RLock()
+
+
+def locked(fn):
+    """Endpoint tanasi WRITE_LOCK ichida (FastAPI imzoni __wrapped__ orqali o'qiydi)."""
+    import functools
+
+    @functools.wraps(fn)
+    def wrapper(*a, **k):
+        with WRITE_LOCK:
+            return fn(*a, **k)
+    return wrapper
+
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
