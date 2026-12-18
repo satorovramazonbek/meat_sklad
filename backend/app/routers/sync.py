@@ -34,6 +34,39 @@ def _server(request: Request):
         raise HTTPException(503, "Serverda SYNC_KEY sozlanmagan")
     if not hmac.compare_digest(request.headers.get("X-Sync-Key", ""), SYNC_KEY):
         raise HTTPException(403, "Kalit noto'g'ri")
+    _seen_device(request)
+
+
+_dev_lock = __import__("threading").Lock()
+
+
+def _devices_path():
+    from ..config import DATA_DIR
+    return DATA_DIR / "devices.json"
+
+
+def devices() -> dict:
+    try:
+        return json.loads(_devices_path().read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _seen_device(request: Request, **extra):
+    """Qaysi kompyuter (qurilma ID) qachon ulangani — CEO «Do'kon kompyuteri ulanganmi?» ni ko'rsin."""
+    did = (request.headers.get("X-Device-Id") or "").strip()[:40] or "eski-versiya"
+    from datetime import datetime
+    with _dev_lock:
+        d = devices()
+        cur = d.get(did, {})
+        cur.update(last_seen=datetime.now().isoformat(timespec="seconds"),
+                   ip=request.headers.get("X-Real-IP") or (request.client.host if request.client else ""),
+                   version=(request.headers.get("X-App-Version") or cur.get("version") or "")[:20],
+                   first_seen=cur.get("first_seen") or datetime.now().isoformat(timespec="seconds"), **extra)
+        d[did] = cur
+        tmp = _devices_path().with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(_devices_path())
 
 
 # ---------------- kompyuter ----------------
@@ -145,3 +178,45 @@ def enroll_pc(data: EnrollIn):
         raise HTTPException(410, "Ulanish kodi noto'g'ri, muddati o'tgan yoki allaqachon ishlatilgan")
     return {"key": SYNC_KEY, "url": WEBAPP_URL}
 
+
+
+@router.post("/reconcile")
+async def reconcile(request: Request, db: Session = Depends(get_db)):
+    """Solishtirish: kompyuter so'nggi kunlardagi yozuvlarining uid'larini yuboradi — server qaysilari
+    o'zida yo'qligini qaytaradi; kompyuter ularni qayta yuboradi (hech narsa yo'qolib qolmasin)."""
+    _server(request)
+    raw = await request.body()
+    try:
+        raw = gzip.decompress(raw) if request.headers.get("Content-Encoding") == "gzip" else raw
+        payload = json.loads(raw)
+    except (OSError, ValueError):
+        raise HTTPException(400, "Ma'lumot buzilgan")
+    from sqlalchemy import select
+    missing, checked = {}, 0
+    for tbl, uids in (payload.get("tables") or {}).items():
+        m = replica.BY_TABLE.get(tbl)
+        if m is None or not isinstance(uids, list):
+            continue
+        uids = [str(u) for u in uids][:20000]
+        have = set()
+        for i in range(0, len(uids), 500):
+            have |= set(db.scalars(select(m.uid).where(m.uid.in_(uids[i:i + 500]))))
+        checked += len(uids)
+        lost = [u for u in uids if u not in have]
+        if lost:
+            missing[tbl] = lost
+    _seen_device(request, reconciled_at=__import__("datetime").datetime.now().isoformat(timespec="seconds"),
+                 reconcile_missing=sum(len(v) for v in missing.values()))
+    return {"checked": checked, "missing": missing}
+
+
+@router.get("/devices")
+def list_devices(_=Depends(admin_only)):
+    """CEO uchun: qaysi kompyuterlar qachon oxirgi marta server bilan bog'langan."""
+    if APP_MODE != "server":
+        c = sync.load()
+        return {"items": [], "self": {"device_id": c.get("device_id"), "last_ok": c.get("last_ok"),
+                                      "last_error": c.get("last_error")}}
+    items = [{"device_id": k, **v} for k, v in devices().items()]
+    items.sort(key=lambda x: x.get("last_seen") or "", reverse=True)
+    return {"items": items}

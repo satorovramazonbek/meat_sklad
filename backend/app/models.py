@@ -235,3 +235,62 @@ class Production(Synced, Base):
     output: Mapped[Product | None] = relationship(lazy="joined")
     user: Mapped[User | None] = relationship(lazy="joined", foreign_keys=[user_id])
     void_user: Mapped[User | None] = relationship(lazy="joined", foreign_keys=[void_user_id])
+
+
+class SaleReturn(Synced, Base):
+    """Mahsulot qaytarish (chekning bir qismi yoki hammasi). Sotuv yozuvi o'zgarmaydi — qaytarish alohida operatsiya.
+    Qaytgan summa avval shu chekning to'lanmagan qarzini kamaytiradi (debt_reduce), qolgani xaridorga qaytariladi."""
+    __tablename__ = "sale_returns"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    src: Mapped[str] = mapped_column(String(5), default=_src)
+    sale_id: Mapped[int] = mapped_column(ForeignKey("sales.id", ondelete="CASCADE"), index=True)
+    no: Mapped[str] = mapped_column(String(20), default="")
+    location: Mapped[str] = mapped_column(String(10), default="shop")
+    total: Mapped[int] = mapped_column(BigInteger, default=0)          # qaytgan tovar qiymati (chegirma hisobga olingan)
+    cost: Mapped[int] = mapped_column(BigInteger, default=0)           # ularning tannarxi
+    refund_cash: Mapped[int] = mapped_column(BigInteger, default=0)    # xaridorga naqd qaytarildi
+    refund_card: Mapped[int] = mapped_column(BigInteger, default=0)    # kartaga qaytarildi
+    debt_reduce: Mapped[int] = mapped_column(BigInteger, default=0)    # qarzdan ayirildi
+    reason: Mapped[str] = mapped_column(String(255), default="")
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, index=True)
+    sale: Mapped[Sale] = relationship(lazy="joined")
+    user: Mapped[User | None] = relationship(lazy="joined")
+    items: Mapped[list["ReturnItem"]] = relationship(back_populates="ret", cascade="all, delete-orphan", lazy="selectin")
+
+
+class ReturnItem(Synced, Base):
+    __tablename__ = "return_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    return_id: Mapped[int] = mapped_column(ForeignKey("sale_returns.id", ondelete="CASCADE"), index=True)
+    sale_item_id: Mapped[int | None] = mapped_column(ForeignKey("sale_items.id", ondelete="SET NULL"), nullable=True)
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"), nullable=True)
+    name: Mapped[str] = mapped_column(String(120))
+    unit: Mapped[str] = mapped_column(String(10))
+    qty: Mapped[Decimal] = mapped_column(QTY)
+    price: Mapped[int] = mapped_column(BigInteger, default=0)
+    total: Mapped[int] = mapped_column(BigInteger, default=0)
+    cost_price: Mapped[int] = mapped_column(BigInteger, default=0)
+    ret: Mapped[SaleReturn] = relationship(back_populates="items")
+
+
+class Event(Synced, Base):
+    """Operatsiyalar jurnali: har bir muhim biznes amali (sotuv, qaytarish, qarz to'lovi, kirim, narx o'zgarishi ...).
+    uid — event ID (takrorsiz). Serverga sinxron bilan boradi. tg_* — faqat shu bazadagi Telegram yuborish holati
+    (sinxron qilinmaydi): exe o'zi yaratganlarini, server o'zinikini yuboradi."""
+    __tablename__ = "events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    src: Mapped[str] = mapped_column(String(5), default=_src)
+    kind: Mapped[str] = mapped_column(String(30), index=True)           # sale.created, sale.returned, debt.paid ...
+    ref: Mapped[str] = mapped_column(String(32), default="", index=True)  # bog'langan yozuvning uid'i
+    location: Mapped[str] = mapped_column(String(10), default="shop")
+    device: Mapped[str] = mapped_column(String(40), default="")
+    amount: Mapped[int] = mapped_column(BigInteger, default=0)
+    title: Mapped[str] = mapped_column(String(255), default="")
+    data: Mapped[str] = mapped_column(Text, default="{}")               # JSON
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, index=True)
+    tg_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)   # Telegramga yuborilgan vaqt
+    tg_tries: Mapped[int] = mapped_column(Integer, default=0)
+    tg_error: Mapped[str] = mapped_column(String(255), default="")
+    user: Mapped[User | None] = relationship(lazy="joined")

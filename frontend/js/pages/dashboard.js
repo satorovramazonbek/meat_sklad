@@ -9,9 +9,10 @@ export default {
     actions.innerHTML = `<button class="btn icon" id="rf" title="Yangilash">${icon("refresh")}</button>`;
     $("#rf", actions).onclick = () => this.render(el, { actions });
     el.innerHTML = skeleton(4) + `<div class="mt">${skeleton(2)}</div>`;
-    let o, both = "";
+    let o, both = "", devs = null;
     try {
-      o = await api("/api/reports/overview?location=" + state.loc);
+      [o, devs] = await Promise.all([api("/api/reports/overview?location=" + state.loc),
+        isAdmin() ? api("/api/sync/devices").catch(() => null) : null]);
       // Egasi uchun: ikkala joy bugun — har biri alohida kartada (bosilsa o'sha joyga o'tadi)
       if (isAdmin() && !oneLoc() && !state.user.location) {
         const other = state.loc === "shop" ? "sklad" : "shop";
@@ -45,9 +46,12 @@ export default {
         ${admin ? `<div class="card stat"><div class="lbl">Bugungi foyda</div><div class="val">${som(P.today.profit)}</div><div class="sub">${delta(P.today.change.profit, "kechaga")}</div></div>
           <div class="card stat"><div class="lbl">Oylik foyda</div><div class="val">${som(P.month.profit)}</div><div class="sub">${delta(P.month.change.profit, "o'tgan oyga")}</div></div>
           <a class="card stat" href="#/expenses"><div class="lbl">Shu oy xarajat</div><div class="val sm" style="color:var(--bad)">${money(P.month.expenses || 0)}</div><div class="sub">sof foyda <b>${money(P.month.net ?? P.month.profit)}</b></div></a>` : ""}
-        <div class="card stat"><div class="lbl">Bugun to'lovlar</div><div class="val sm">${money(P.today.cash)} <span class="faint">naqd</span></div>
-          <div class="sub">karta ${money(P.today.card)}${P.today.transfer || P.today.other ? ` · o'tkazma/boshqa ${money((P.today.transfer || 0) + (P.today.other || 0))}` : ""} · qarzga ${money(P.today.debt)}</div></div>
+        <div class="card stat"><div class="lbl">Bugun kassaga</div><div class="val sm">${money(P.today.cash_in ?? P.today.cash)} <span class="faint">naqd</span></div>
+          <div class="sub">karta ${money(P.today.card_in ?? P.today.card)}${P.today.transfer || P.today.other ? ` · o'tkazma/boshqa ${money((P.today.transfer || 0) + (P.today.other || 0))}` : ""} · qarzga ${money(P.today.debt)}${P.today.debt_paid ? ` · qarzdan qaytdi ${money(P.today.debt_paid)}` : ""}${P.today.refund_cash || P.today.refund_card ? ` · qaytarib berildi ${money((P.today.refund_cash || 0) + (P.today.refund_card || 0))}` : ""}</div></div>
         <a class="card stat" href="#/customers"><div class="lbl">Xaridorlar qarzi</div><div class="val" style="color:var(--bad)">${som(o.total_debt)}</div><div class="sub">batafsil →</div></a>
+        ${P.today.returns ? `<a class="card stat" href="#/sales"><div class="lbl">${icon("refresh")} Bugun qaytarildi</div><div class="val sm" style="color:var(--bad)">${money(P.today.returns)}</div>
+          <div class="sub">${P.today.returns_count} ta · sotuv ${money(P.today.gross)} → sof ${money(P.today.revenue)}</div></a>` : ""}
+        ${devCard(devs)}
       </div>
 
       <div class="card mt">
@@ -95,6 +99,24 @@ export default {
     $$(".loc-card", el).forEach((b) => (b.onclick = () => { if (b.dataset.l !== state.loc) document.querySelector(`#locsw button[data-l="${b.dataset.l}"]`)?.click(); }));
   },
 };
+
+// Do'kon kompyuteri (exe) server bilan oxirgi qachon bog'langan — ulanmay qolsa CEO darrov ko'rsin
+function devCard(d) {
+  if (!d) return "";
+  const ago = (iso) => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? "hozir" : m < 60 ? `${m} daqiqa oldin` : m < 1440 ? `${Math.round(m / 60)} soat oldin` : `${Math.round(m / 1440)} kun oldin`; };
+  if (d.self) {   // kompyuterning o'zi
+    const ok = d.self.last_ok && !d.self.last_error;
+    return `<a class="card stat" href="#/events"><div class="lbl">${icon("refresh")} Server bilan aloqa</div>
+      <div class="val sm" style="color:${ok ? "var(--ok)" : "var(--bad)"}">${d.self.last_ok ? ago(d.self.last_ok) : "ulanmagan"}</div>
+      <div class="sub">${d.self.last_error ? esc(d.self.last_error).slice(0, 80) : "jurnal →"}</div></a>`;
+  }
+  const x = (d.items || []).filter((i) => i.device_id !== "eski-versiya")[0] || (d.items || [])[0];
+  if (!x) return `<div class="card stat"><div class="lbl">${icon("alert")} Do'kon kompyuteri</div><div class="val sm" style="color:var(--bad)">ulanmagan</div><div class="sub">exe hali serverga ulanmagan</div></div>`;
+  const late = Date.now() - new Date(x.last_seen) > 3 * 3600 * 1000;
+  return `<a class="card stat" href="#/events"><div class="lbl">${icon(late ? "alert" : "check")} Do'kon kompyuteri</div>
+    <div class="val sm" style="color:${late ? "var(--bad)" : "var(--ok)"}">${ago(x.last_seen)}</div>
+    <div class="sub">oxirgi aloqa · v${esc(x.version || "?")}${(d.items || []).length > 1 ? ` · ${d.items.length} qurilma` : ""}</div></a>`;
+}
 
 function alertList(title, rows, cls, right) {
   if (!rows.length) return "";

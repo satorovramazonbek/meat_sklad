@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 
 from ..config import APP_MODE
 from ..db import get_db, locked
-from ..models import Customer, DebtPayment, Sale, User
+from ..models import Customer, DebtPayment, Sale, SaleReturn, User
+from ..services import events
 from ..security import admin_only, current_user, loc_guard, no_keeper, user_loc
 from .common import PAY_OK, PAY_SUM, customer_debt, customer_or_404, debt_alloc, loc_check, pay_amount
 
@@ -52,14 +53,17 @@ def _stats(db: Session) -> dict[int, dict]:
     for cid, paid in pays.items():
         out.setdefault(cid, {"sales_count": 0, "total": 0, "cash": 0, "card": 0, "transfer": 0, "other": 0, "debt_taken": 0,
                              "last_sale": None})["paid"] = int(paid or 0)
-    for v in out.values():
+    red = dict(db.execute(select(Sale.customer_id, func.sum(SaleReturn.debt_reduce)).join(Sale, Sale.id == SaleReturn.sale_id)
+                          .where(Sale.status == "done", Sale.customer_id.is_not(None)).group_by(Sale.customer_id)).all())
+    for cid, v in out.items():
         v.setdefault("paid", 0)
-        v["balance"] = v["debt_taken"] - v["paid"]
+        v["returned"] = int(red.get(cid) or 0)     # qaytarilgan mahsulot qarzdan ayirgani
+        v["balance"] = v["debt_taken"] - v["paid"] - v["returned"]
     return out
 
 
 def _out(c: Customer, s: dict | None) -> dict:
-    s = s or {"sales_count": 0, "total": 0, "cash": 0, "card": 0, "transfer": 0, "other": 0, "debt_taken": 0, "paid": 0,
+    s = s or {"sales_count": 0, "total": 0, "cash": 0, "card": 0, "transfer": 0, "other": 0, "debt_taken": 0, "paid": 0, "returned": 0,
               "balance": 0, "last_sale": None}
     return {"id": c.id, "name": c.name, "kind": c.kind or "firm", "phone": c.phone, "address": c.address, "note": c.note,
             "is_active": c.is_active, "created_at": c.created_at.isoformat(timespec="seconds"), **s}
@@ -130,13 +134,21 @@ def customer_detail(cid: int, db: Session = Depends(get_db), _=Depends(current_u
                        "voided_at": p.voided_at.isoformat(timespec="seconds") if p.voided_at else None,
                        "void_reason": p.void_reason or "",
                        "user": (p.user.full_name or p.user.username) if p.user else ""})
-    events.sort(key=lambda e: (e["at"], 0 if e["type"] == "sale" else 1))
+    for r in db.scalars(select(SaleReturn).join(Sale, Sale.id == SaleReturn.sale_id).where(Sale.customer_id == cid)):
+        events.append({"type": "return", "id": r.id, "no": r.no, "sale_id": r.sale_id, "at": r.created_at,
+                       "status": r.sale.status, "total": r.total, "debt_reduce": r.debt_reduce,
+                       "refund": r.refund_cash + r.refund_card, "reason": r.reason,
+                       "items": [{"name": i.name, "unit": i.unit, "qty": float(i.qty), "total": i.total} for i in r.items],
+                       "user": (r.user.full_name or r.user.username) if r.user else ""})
+    events.sort(key=lambda e: (e["at"], {"sale": 0, "return": 1}.get(e["type"], 2)))
     bal = 0
     for e in events:
         if e["type"] == "sale" and e["status"] == "done":
             bal += e["debt"]
         elif e["type"] == "payment" and e["status"] != "void":
             bal -= e["amount"]
+        elif e["type"] == "return" and e["status"] == "done":
+            bal -= e["debt_reduce"]
         e["balance"] = bal
         e["at"] = e["at"].isoformat(timespec="seconds")
     events.reverse()
@@ -159,6 +171,12 @@ def add_payment(cid: int, data: PaymentIn, db: Session = Depends(get_db), user: 
     p = DebtPayment(customer_id=c.id, cash=data.cash, card=data.card, transfer=data.transfer, other=data.other,
                     location=loc, note=data.note.strip(), user_id=user.id)
     db.add(p)
+    db.flush()
+    events.emit(db, "debt.paid", ref=p.uid, location=loc, user=user, amount=sum(parts),
+                title=f"Qarz to'lovi: {c.name}",
+                data={"payment_uid": p.uid, "customer": {"id": c.id, "name": c.name, "phone": c.phone},
+                      "payment": {"cash": p.cash, "card": p.card, "transfer": p.transfer, "other": p.other},
+                      "amount": sum(parts), "debt_before": debt, "debt_after": debt - sum(parts), "note": p.note})
     db.commit()
     if APP_MODE == "local":
         from ..services import sync as sync_service
@@ -166,25 +184,30 @@ def add_payment(cid: int, data: PaymentIn, db: Session = Depends(get_db), user: 
     return {"ok": True, "id": p.id, "balance": customer_debt(db, cid)}
 
 
-def _void_payment(cid: int, pid: int, reason: str, db: Session) -> dict:
+def _void_payment(cid: int, pid: int, reason: str, db: Session, user=None) -> dict:
     p = db.get(DebtPayment, pid)
     if not p or p.customer_id != cid:
         raise HTTPException(404, "To'lov topilmadi")
     if p.status == "void":
         raise HTTPException(400, "To'lov allaqachon bekor qilingan")
     p.status, p.voided_at, p.void_reason = "void", datetime.now(), reason.strip()[:255]
+    c = db.get(Customer, cid)
+    events.emit(db, "debt.payment_voided", ref=p.uid, location=p.location or "shop", user=user, amount=pay_amount(p),
+                title=f"Qarz to'lovi bekor qilindi: {c.name if c else cid}",
+                data={"payment_uid": p.uid, "customer": c.name if c else None, "amount": pay_amount(p),
+                      "paid_at": p.created_at.isoformat(timespec="seconds"), "reason": p.void_reason})
     db.commit()
     return {"ok": True, "balance": customer_debt(db, cid)}
 
 
 @router.post("/{cid}/payments/{pid}/void")
 @locked
-def void_payment(cid: int, pid: int, data: VoidIn, db: Session = Depends(get_db), _=Depends(admin_only)):
+def void_payment(cid: int, pid: int, data: VoidIn, db: Session = Depends(get_db), user: User = Depends(admin_only)):
     """Xato to'lovni bekor qilish: yozuv o'chmaydi, tarixda «bekor» bo'lib qoladi, qarz qayta tiklanadi."""
-    return _void_payment(cid, pid, data.reason, db)
+    return _void_payment(cid, pid, data.reason, db, user)
 
 
 @router.delete("/{cid}/payments/{pid}")
 @locked
-def del_payment(cid: int, pid: int, db: Session = Depends(get_db), _=Depends(admin_only)):
-    return _void_payment(cid, pid, "", db)   # eski mijozlar uchun: o'chirmaydi, bekor qiladi
+def del_payment(cid: int, pid: int, db: Session = Depends(get_db), user: User = Depends(admin_only)):
+    return _void_payment(cid, pid, "", db, user)   # eski mijozlar uchun: o'chirmaydi, bekor qiladi

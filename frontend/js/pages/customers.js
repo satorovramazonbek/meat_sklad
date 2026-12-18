@@ -127,7 +127,13 @@ export async function openCustomer(id) {
         <div class="card stat"><div class="lbl">Qarzga olgan / to'lagan</div><div class="val" style="font-size:1.15rem">${money(c.debt_taken)} / ${money(c.paid)}</div></div>
         <div class="card stat"><div class="lbl">Hozirgi qarz</div><div class="val" style="color:${c.balance > 0 ? "var(--bad)" : "var(--ok)"}">${som(c.balance)}</div></div>
       </div>
-      <div class="card ledger">${events.length ? events.map((e) => e.type === "sale" ? `
+      <div class="card ledger">${events.length ? events.map((e) => e.type === "return" ? `
+        <div class="ev ${e.status === "void" ? "void" : ""}"><div class="dot">${icon("refresh")}</div>
+          <div><div><b>Qaytarish № ${esc(e.no)}</b> · <span class="muted">${dt(e.at)}</span></div>
+            <div class="muted" style="font-size:.9rem">${e.items.map((i) => `${esc(i.name)} ${qty(i.qty, i.unit)}`).join(" · ")}</div>
+            <div class="parts"><span class="badge warn">Qaytdi ${money(e.total)}</span>${e.debt_reduce ? `<span class="badge ok">Qarzdan −${money(e.debt_reduce)}</span>` : ""}
+              ${e.refund ? `<span class="badge">Pul qaytarildi ${money(e.refund)}</span>` : ""}<span class="muted">${esc(e.reason)}</span><span class="faint" style="font-size:.85rem">${esc(e.user)}</span></div></div>
+          <div class="bal"><div class="faint" style="font-size:.8rem">qarz qoldig'i</div><b>${money(e.balance)}</b>${e.debt_reduce ? `<div style="color:var(--ok);font-weight:700">−${money(e.debt_reduce)}</div>` : ""}</div></div>` : e.type === "sale" ? `
         <div class="ev ${e.status === "void" ? "void" : ""}"><div class="dot">${icon("receipt")}</div>
           <div><div><b>Chek № ${esc(e.no || e.id)}</b> · <span class="muted">${dt(e.at)}</span> ${e.status === "void" ? '<span class="badge">bekor qilingan</span>' : ""}</div>
             <div class="muted" style="font-size:.9rem">${e.items.map((i) => `${esc(i.name)} ${qty(i.qty, i.unit)} × ${money(i.price)}`).join(" · ")}</div>

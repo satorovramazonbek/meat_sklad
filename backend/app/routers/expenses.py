@@ -10,6 +10,7 @@ from ..config import APP_MODE
 from ..db import get_db
 from ..models import Expense, User
 from ..security import current_user, intake_only, loc_guard, user_loc
+from ..services import events
 from .common import loc_check, period
 
 router = APIRouter(prefix="/api/expenses", tags=["expenses"])
@@ -90,6 +91,11 @@ def add_expense(data: ExpenseIn, db: Session = Depends(get_db), user: User = Dep
     e = Expense(kind=data.kind, worker=worker if data.kind != "other" else "", category=cat if data.kind == "other" else "",
                 amount=int(data.amount), location=loc, note=data.note.strip()[:255], user_id=user.id)
     db.add(e)
+    db.flush()
+    events.emit(db, "expense.created", ref=e.uid, location=loc, user=user, amount=e.amount,
+                title=f"{KINDS[e.kind]}: {e.worker or e.category or 'xarajat'}",
+                data={"expense_uid": e.uid, "kind": e.kind, "kind_name": KINDS[e.kind], "worker": e.worker,
+                      "category": e.category, "amount": e.amount, "note": e.note})
     db.commit()
     db.refresh(e)
     if APP_MODE == "local":
@@ -106,6 +112,10 @@ def del_expense(eid: int, db: Session = Depends(get_db), user: User = Depends(in
     # administrator — istalganini; boshqalar faqat o'zi kiritganini va 24 soat ichida (xatoni tuzatish uchun)
     if user.role != "admin" and (e.user_id != user.id or datetime.now() - e.created_at > timedelta(hours=24)):
         raise HTTPException(403, "Faqat o'zingiz kiritgan va 24 soatdan oshmagan yozuvni o'chira olasiz")
+    events.emit(db, "expense.deleted", ref=e.uid, location=e.location or "shop", user=user, amount=e.amount,
+                title=f"Xarajat o'chirildi: {KINDS.get(e.kind, e.kind)} {e.worker or e.category}",
+                data={"expense_uid": e.uid, "kind": e.kind, "worker": e.worker, "category": e.category,
+                      "amount": e.amount, "created_at": e.created_at.isoformat(timespec="seconds")})
     db.delete(e)
     db.commit()
     return {"ok": True}

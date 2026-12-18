@@ -73,7 +73,8 @@ def main():
         check("sinxron xatosiz", not r["last_error"], r["last_error"])
         check("kompyuter bot tokenini serverdan oldi", json.loads((pc_dir / "sync.json").read_text())["tg_token"] == TOKEN)
         check("token sahifaga/API'ga chiqmaydi", TOKEN not in json.dumps(pc("/api/sync/config")) and pc("/api/sync/config").get("locked"))
-        check("navbat holati yaratildi (eski yozuvlar yuborilmaydi)", wait(lambda: (pc_dir / "notify_state.json").exists()) and not got)
+        time.sleep(6)
+        check("serverdan kelgan yozuvlar haqida kompyuter yozmaydi", not got, texts())
 
         print("— Sotuv: kompyuter Telegramga o'zi yuboradi")
         beef = pc("/api/products", {"name": "Mol go'shti", "unit": "kg", "price": 140000, "cost_price": 120000,
@@ -94,8 +95,9 @@ def main():
         pc("/api/expenses", {"kind": "advance", "worker": "Jasur", "amount": 300000})
         time.sleep(6)
         check("internet yo'q — hech narsa ketmadi", len(got) == n)
-        st = json.loads((pc_dir / "notify_state.json").read_text())
-        check("navbatda kutmoqda (holat oldinga surilmadi)", st["sale"] < s2["id"], st)
+        ev = pc("/api/events?status=queued")
+        check("navbatda kutmoqda (jurnalda: Telegram — navbatda, xato yozilgan)",
+              ev["queue"]["tg_pending"] >= 2 and any(e["kind"] == "sale.created" and e["tg"] in ("queued", "error") for e in ev["items"]), ev["queue"])
         fake["down"] = False
         pc("/api/expenses", {"kind": "other", "category": "Svet", "amount": 50000})   # yangi amal — darhol urinadi
         check("internet qaytdi — navbatdagilar yuborildi", wait(lambda: sum("Jami: 280 000" in x for x in texts()) == 1

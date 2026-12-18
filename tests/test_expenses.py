@@ -108,7 +108,10 @@ def main():
         bot.send = lambda chat, text, kb=None, inline=None: sent.append((chat, text))
         admin = next(u for u in srv("/api/users") if u["username"] == "admin")
         srv(f"/api/users/{admin['id']}", {**admin, "telegram_id": 777001, "password": ""}, "PUT")
-        check("birinchi ishga tushishda eski sotuvlar yuborilmaydi", bot.feed_once() == 0 and not sent)
+        bot.feed_once()
+        check("serverda kiritilgan oylik (Sardor) haqida server boti yozdi", any("Sardor" in t for _, t in sent))
+        sent.clear()
+        check("qayta yuborilmaydi", bot.feed_once() == 0 and not sent)
         # kompyuterda bo'lgan sotuv haqida kompyuterning o'zi yozadi — server boti takrorlamaydi
         pc("/api/sales", {"items": [{"product_id": beef["id"], "qty": 0.5}], "paid_cash": 70000, "location": "shop"})
         pc("/api/sync/now", {})
@@ -133,7 +136,7 @@ def main():
         check("xarajat xabari", "Avans" in txt and "Jasur" in txt and "300 000" in txt and "Omborchi Ali" in txt)
         check("yangi tovar xabari", "Yangi tovar qo'shildi: Bedana" in txt and "8 000" in txt and "Do'konga keldi: 40 dona" in txt
               and "Qo'shdi: Omborchi Ali" in txt)
-        check("tayyorlash xabari", "Tayyorlandi: Katlet +20 dona" in txt and "Mol go'shti — 1 kg olindi" in txt)
+        check("tayyorlash xabari", "Tayyorlandi № " in txt and "Katlet +20 dona" in txt and "Mol go'shti — 1 kg olindi" in txt)
         n = len(sent)
         bot.feed_once()
         check("qayta yuborilmaydi", len(sent) == n)

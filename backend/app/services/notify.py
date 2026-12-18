@@ -1,9 +1,11 @@
-"""Egasiga Telegram xabarlari: har bir sotuv, bekor qilish, xarajat, yangi tovar, ishlab chiqarish.
+"""Egasiga Telegram xabarlari — operatsiyalar jurnalidan (Event): sotuv, bekor qilish, qaytarish, qarz to'lovi,
+kirim/chiqim, ko'chirish, ishlab chiqarish, yangi tovar, narx o'zgarishi, xarajat.
 
 Kim yuboradi:
   * Do'kon kompyuteri (exe, APP_MODE=local) — o'zida bo'lgan ishlar haqida (src="pc") Telegramga O'ZI yuboradi.
-    Bot tokenini serverdan sinxron orqali oladi. Internet yo'q bo'lsa — navbatda turadi, internet kelganda yuboriladi.
-  * Server boti (bot.py) — faqat serverda bo'lgan ishlar (WebApp, Telegram) va eski exe'lardan kelganlar haqida.
+    Bot tokenini serverdan sinxron orqali oladi. Internet yo'q bo'lsa — event navbatda qoladi (tg_at bo'sh),
+    internet kelganda yuboriladi; har urinish va xato evenda yoziladi.
+  * Server boti (bot.py) — faqat serverda bo'lgan ishlar haqida (WebApp, Telegram bot).
 Shu tufayli bitta xabar ikki marta kelmaydi.
 """
 import json
@@ -78,67 +80,6 @@ def sale_msg(s, db) -> str:
     return "\n".join(lines)
 
 
-def void_msg(s) -> str:
-    return (f"❌ <b>Chek № {h(s.no or s.id)} bekor qilindi</b> · {LOCS.get(s.location or 'shop')} · "
-            f"{money(s.total)} so'm" + (f"\nSabab: {h(s.note)}" if s.note else ""))
-
-
-def batch_msg(new) -> str:
-    done = [x for x in new if x.status == "done"]
-    by_loc = {}
-    for x in done:
-        by_loc.setdefault(x.location or "shop", []).append(x)
-    t = [f"📥 <b>{len(new)} ta sotuv</b> (internet yo'q edi — bittada yuborildi)"]
-    for loc, xs in by_loc.items():
-        t.append(f"{LOCS.get(loc, loc)}: {len(xs)} ta chek, <b>{money(sum(x.total for x in xs))} so'm</b> "
-                 f"(naqd {money(sum(x.paid_cash for x in xs))}, karta {money(sum(x.paid_card for x in xs))}, "
-                 f"o'tkazma/boshqa {money(sum((x.paid_transfer or 0) + (x.paid_other or 0) for x in xs))}, "
-                 f"qarz {money(sum(x.debt for x in xs))})")
-    t.append(f"{new[0].created_at:%d.%m %H:%M} — {new[-1].created_at:%d.%m %H:%M}")
-    return "\n".join(t)
-
-
-def expense_msg(e) -> str:
-    from ..routers.expenses import KINDS
-    loc = e.location or "shop"
-    what = h(e.worker) if e.kind != "other" else h(e.category or "xarajat")
-    t = (f"💸 <b>{KINDS.get(e.kind, e.kind)}</b> · {LOCS.get(loc, loc)} · {e.created_at:%d.%m %H:%M}\n"
-         f"{what}: <b>{money(e.amount)} so'm</b>")
-    if e.note:
-        t += f"\n📝 {h(e.note)}"
-    return t + f"\n👤 Kiritdi: {_who(e.user)}"
-
-
-def product_msg(p, db) -> str:
-    from sqlalchemy import select
-    from ..models import StockMove
-    mv = db.scalars(select(StockMove).where(StockMove.product_id == p.id).order_by(StockMove.id).limit(1)).first()
-    u = "kg" if p.unit == "kg" else "dona"
-    t = (f"🆕 <b>Yangi tovar qo'shildi: {h(p.name)}</b> (PLU {p.plu})\n"
-         f"Sotish narxi: <b>{money(p.price)}</b> / {u} · tannarx {money(p.cost_price)}")
-    if mv:
-        loc = mv.location or "shop"
-        t += f"\n📥 {LOCS.get(loc, loc)}ga keldi: {qty(mv.qty, p.unit)}"
-        if mv.user:
-            t += f"\n👤 Qo'shdi: {_who(mv.user)}"
-    return t + "\n<i>Narxi to'g'rimi — tekshirib qo'ying.</i>"
-
-
-def produce_msg(mv, db) -> str:
-    """Tayyorlash: tayyor mahsulot (+) va shu ref bilan olingan xom ashyo (−)."""
-    from sqlalchemy import select
-    from ..models import StockMove
-    p = mv.product
-    ins = [x for x in db.scalars(select(StockMove).where(StockMove.ref == mv.ref, StockMove.qty < 0)) if x.ref]
-    loc = mv.location or "shop"
-    t = [f"🍖 <b>Tayyorlandi: {h(p.name)} +{qty(mv.qty, p.unit)}</b> · {LOCS.get(loc, loc)} · {mv.created_at:%d.%m %H:%M}"]
-    t += [f"• {h(x.product.name)} — {qty(-x.qty, x.product.unit)} olindi" for x in ins]
-    t.append(f"1 {'kg' if p.unit == 'kg' else 'dona'} tannarxi: {money(mv.cost_price)} · sotish narxi {money(p.price)}")
-    if mv.user:
-        t.append(f"👤 {_who(mv.user)}")
-    return "\n".join(t)
-
-
 # ---------------- kimga ----------------
 def chats(db) -> list[int]:
     """Egasi(lar) — botga egasi paroli bilan kirgan Telegram akkauntlar — va Sozlamalardagi qo'shimcha ID'lar."""
@@ -157,61 +98,192 @@ def chats(db) -> list[int]:
     return out
 
 
-# ---------------- nimani yuborish ----------------
-def collect(db, st: dict, pc: bool) -> tuple[list[str], dict]:
-    """st holatidan keyin bo'lgan ishlar uchun xabarlar va yangi holat.
-    pc=True — faqat shu kompyuterda bo'lganlar (src='pc'); pc=False — qolgan hammasi (server)."""
-    from sqlalchemy import func, select
-    from ..models import Expense, Product, Sale, StockMove
-    own = (lambda m: m.src == "pc") if pc else (lambda m: m.src != "pc")
-    top = {"sale": db.scalar(select(func.max(Sale.id))) or 0, "exp": db.scalar(select(func.max(Expense.id))) or 0,
-           "prod": db.scalar(select(func.max(Product.id))) or 0, "mv": db.scalar(select(func.max(StockMove.id))) or 0}
-    # bekor qilish boshqa joyda bo'lib, sinxron bilan kechroq kelishi mumkin — vaqt emas, yuborilganlar ro'yxati bo'yicha
-    recent = list(db.scalars(select(Sale).where(Sale.status == "void", Sale.voided_at >= datetime.now() - timedelta(days=3),
-                                                own(Sale)).order_by(Sale.voided_at)))
-    if "sale" not in st:   # birinchi ishga tushish: eski yozuvlar haqida yozmaymiz
-        return [], {**top, "voided": [x.id for x in recent]}
-    new = list(db.scalars(select(Sale).where(Sale.id > st["sale"], Sale.id <= top["sale"], own(Sale)).order_by(Sale.id).limit(500)))
-    seen = set(st.get("voided", []))
-    voids = [x for x in recent if x.id not in seen and x.id <= st["sale"]][:50]
-    exps = list(db.scalars(select(Expense).where(Expense.id > st["exp"], Expense.id <= top["exp"], own(Expense)).order_by(Expense.id).limit(200)))
-    prods = list(db.scalars(select(Product).where(Product.id > st["prod"], Product.id <= top["prod"], own(Product)).order_by(Product.id).limit(50)))
-    made = list(db.scalars(select(StockMove).where(StockMove.id > st["mv"], StockMove.id <= top["mv"], StockMove.kind == "produce",
-                                                   StockMove.qty > 0, own(StockMove)).order_by(StockMove.id).limit(50)))
-    msgs = [product_msg(p, db) for p in prods] + [produce_msg(x, db) for x in made]
-    if len(new) > FEED_BATCH:
-        msgs.append(batch_msg(new))
-        msgs += [sale_msg(x, db) for x in new[-3:]]
-    else:
-        msgs += [sale_msg(x, db) for x in new]
-    msgs += [void_msg(x) for x in voids]
-    msgs += [expense_msg(e) for e in exps]
-    # yangi sotuv bo'lib, o'sha zahoti bekor qilingani ham shu ro'yxatga (alohida xabar shart emas — sotuv xabarida bor)
-    keep = {x.id for x in recent}
-    nxt = {**top, "voided": sorted((seen & keep) | {x.id for x in voids} | {x.id for x in new if x.status == "void"})}
-    return msgs, nxt
+# ---------------- event -> xabar ----------------
+KIND_ICON = {"stock.in": "📥", "stock.out": "🗑", "stock.adjust": "🧮", "stock.transfer": "🚚"}
 
 
-# ---------------- kompyuter (exe): Telegramga to'g'ridan-to'g'ri ----------------
-def _state_path():
-    from ..config import DATA_DIR
-    return DATA_DIR / "notify_state.json"
-
-
-def _load_state() -> dict:
+def _d(e) -> dict:
     try:
-        return json.loads(_state_path().read_text(encoding="utf-8"))
-    except Exception:
+        return json.loads(e.data or "{}")
+    except ValueError:
         return {}
 
 
-def _save_state(s: dict):
-    p = _state_path()
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(s), encoding="utf-8")
-    tmp.replace(p)
+def _at(e) -> str:
+    return f"{e.created_at:%d.%m %H:%M}"
 
 
+def _by(d) -> str:
+    u = d.get("user") or {}
+    return f"\n👤 {h(u.get('name'))}" if u.get("name") else ""
+
+
+def _pay_line(pay: dict) -> str:
+    parts = [("💵 naqd", "cash"), ("💳 karta", "card"), ("🏦 o'tkazma", "transfer"), ("📱 boshqa", "other"), ("📒 qarz", "debt")]
+    return " · ".join(f"{n} {money(pay[k])}" for n, k in parts if pay.get(k)) or "—"
+
+
+def event_msg(e, db, shop: str = "") -> str | None:
+    from sqlalchemy import select
+    from ..models import Product, Sale
+    d, loc = _d(e), LOCS.get(e.location or "shop", e.location)
+    k = e.kind
+    if k == "sale.created":
+        s = db.scalar(select(Sale).where(Sale.uid == e.ref))
+        if s is not None:
+            t = sale_msg(s, db)
+        else:
+            t = (f"🧾 <b>Sotuv № {h(d.get('receipt_no'))}</b> · {loc} · {_at(e)}\n"
+                 + "\n".join(f"• {h(x['name'])} — {qty(x['quantity'], x['unit'])} × {money(x['unit_price'])} = <b>{money(x['total'])}</b>"
+                             for x in d.get("products", []))
+                 + f"\n<b>Jami: {money(d.get('total_amount', 0))} so'm</b>\n{_pay_line(d.get('payment') or {})}")
+        pay = d.get("payment") or {}
+        st = {"paid": "✅ to'liq to'langan", "partial": "🟡 qisman qarzga", "debt": "🔴 to'liq qarzga"}.get(pay.get("status"), "")
+        return (f"🏪 {h(shop)}\n" if shop else "") + t + (f"\n{st}" if st else "")
+    if k == "sale.voided":
+        return (f"❌ <b>Chek № {h(d.get('receipt_no'))} bekor qilindi</b> · {loc} · {_at(e)}\n"
+                f"Summa: <b>{money(d.get('total_amount', 0))} so'm</b> ({_pay_line(d.get('payment') or {})})"
+                + (f"\n🤝 {h(d['customer'])}" if d.get("customer") else "")
+                + (f"\nSabab: {h(d['reason'])}" if d.get("reason") else "") + _by(d))
+    if k == "sale.returned":
+        r = d.get("refund") or {}
+        lines = [f"↩️ <b>Mahsulot qaytarildi</b> · chek № {h(d.get('receipt_no'))} · {loc} · {_at(e)}"]
+        lines += [f"• {h(x['name'])} — {qty(x['quantity'], x['unit'])} = {money(x['total'])}" for x in d.get("products", [])]
+        lines.append(f"<b>Qaytgan summa: {money(d.get('total_amount', 0))} so'm</b>")
+        how = [f"qarzdan ayirildi {money(d['debt_reduce'])}" if d.get("debt_reduce") else "",
+               f"naqd qaytarildi {money(r['cash'])}" if r.get("cash") else "",
+               f"kartaga qaytarildi {money(r['card'])}" if r.get("card") else ""]
+        lines.append(" · ".join(x for x in how if x) or "—")
+        if d.get("customer"):
+            lines.append(f"🤝 {h(d['customer'])}")
+        if d.get("reason"):
+            lines.append(f"Sabab: {h(d['reason'])}")
+        return "\n".join(lines) + _by(d)
+    if k == "debt.paid":
+        c = d.get("customer") or {}
+        return (f"💰 <b>Qarz to'landi: {money(d.get('amount', 0))} so'm</b> · {loc} · {_at(e)}\n"
+                f"🤝 {h(c.get('name'))}\n{_pay_line(d.get('payment') or {})}\n"
+                f"Qarz: {money(d.get('debt_before', 0))} → <b>{money(d.get('debt_after', 0))}</b>" + _by(d))
+    if k == "debt.payment_voided":
+        return (f"⚠️ <b>Qarz to'lovi bekor qilindi</b> · {_at(e)}\n🤝 {h(d.get('customer'))} · {money(d.get('amount', 0))} so'm"
+                + (f"\nSabab: {h(d['reason'])}" if d.get("reason") else "") + _by(d))
+    if k in ("stock.in", "stock.out", "stock.adjust"):
+        p = db.get(Product, d.get("product_id")) if d.get("product_id") else None
+        name = {"stock.in": "Kirim", "stock.out": "Hisobdan chiqarildi", "stock.adjust": "Qoldiq tuzatildi"}[k]
+        sign = "+" if k == "stock.in" or (k == "stock.adjust" and d.get("quantity", 0) > 0) else ("−" if k == "stock.out" else "")
+        t = (f"{KIND_ICON[k]} <b>{name}: {h(d.get('name'))} {sign}{qty(abs(d.get('quantity', 0)), d.get('unit'))}</b> · {loc} · {_at(e)}"
+             + (f"\nTannarx: {money(d['cost_price'])}" if k == "stock.in" and d.get("cost_price") else "")
+             + (f" · yetkazuvchi: {h(d['supplier'])}" if d.get("supplier") else "")
+             + (f"\n📝 {h(d['note'])}" if d.get("note") else "")
+             + (f"\nQoldiq: {qty((p.wh_stock if e.location == 'sklad' else p.stock) or 0, p.unit)}" if p else ""))
+        return t + _by(d)
+    if k == "stock.transfer":
+        return (f"🚚 <b>{h(d.get('name'))}: {LOCS.get(d.get('from'), d.get('from'))} → {LOCS.get(d.get('to'), d.get('to'))} "
+                f"{qty(d.get('quantity', 0), d.get('unit'))}</b> · {_at(e)}"
+                + (f"\nOlib ketdi: {h(d['receiver'])}" if d.get("receiver") else "") + _by(d))
+    if k == "production.created":
+        o = d.get("output") or {}
+        t = [f"🍖 <b>Tayyorlandi № {h(d.get('no'))}: {h(o.get('name'))} +{qty(o.get('quantity', 0), o.get('unit'))}</b> · {loc} · {_at(e)}"]
+        t += [f"• {h(x['name'])} — {qty(x['quantity'], x['unit'])} olindi" for x in d.get("inputs", [])]
+        t.append(f"1 {'kg' if o.get('unit') == 'kg' else 'dona'} tannarxi: {money(d.get('unit_cost', 0))} · sotish narxi {money(d.get('price', 0))}")
+        return "\n".join(t) + _by(d)
+    if k == "production.voided":
+        return (f"↩️ <b>Tayyorlash № {h(d.get('no'))} bekor qilindi</b>: {h(d.get('output'))} · {_at(e)}"
+                + (f"\nSabab: {h(d['reason'])}" if d.get("reason") else "") + _by(d))
+    if k == "product.created":
+        u = "kg" if d.get("unit") == "kg" else "dona"
+        t = (f"🆕 <b>Yangi tovar qo'shildi: {h(d.get('name'))}</b> (PLU {d.get('plu')})" + (" · yarim tayyor" if d.get("semi") else "")
+             + f"\nSotish narxi: <b>{money(d.get('price', 0))}</b> / {u} · tannarx {money(d.get('cost_price', 0))}"
+             + (f"\n📥 {loc}ga keldi: {qty(d['initial_stock'], d.get('unit'))}" if d.get("initial_stock") else f"\n📍 {loc}"))
+        return t + _by(d).replace("👤", "👤 Qo'shdi:") + "\n<i>Narxi to'g'rimi — tekshirib qo'ying.</i>"
+    if k == "product.price_changed":
+        u = "kg" if d.get("unit") == "kg" else "dona"
+        return (f"🏷 <b>Narx o'zgardi: {h(d.get('name'))}</b> · {_at(e)}\n"
+                f"{money(d.get('old_price', 0))} → <b>{money(d.get('new_price', 0))}</b> / {u}" + _by(d))
+    if k == "expense.created":
+        what = h(d.get("worker")) if d.get("kind") != "other" else h(d.get("category") or "xarajat")
+        return (f"💸 <b>{h(d.get('kind_name'))}</b> · {loc} · {_at(e)}\n{what}: <b>{money(d.get('amount', 0))} so'm</b>"
+                + (f"\n📝 {h(d['note'])}" if d.get("note") else "") + _by(d).replace("👤", "👤 Kiritdi:"))
+    if k == "expense.deleted":
+        return (f"🗑 <b>Xarajat o'chirildi</b>: {h(d.get('worker') or d.get('category'))} {money(d.get('amount', 0))} so'm · {_at(e)}"
+                + _by(d))
+    return None
+
+
+# ---------------- nimani yuborish ----------------
+MAX_TRIES = 30       # Telegram xatosi (internet emas) bo'lsa — shuncha urinishdan keyin to'xtatiladi
+BATCH = 15           # navbatda shundan ko'p bo'lsa (internet uzoq yo'q edi) — umumiy xabar + oxirgi 3 ta sotuv
+
+
+def pending(db, pc: bool, limit: int = 500):
+    from sqlalchemy import select
+    from ..models import Event
+    own = Event.src == "pc" if pc else Event.src != "pc"
+    return list(db.scalars(select(Event).where(own, Event.tg_at.is_(None), Event.tg_tries < MAX_TRIES)
+                           .order_by(Event.id).limit(limit)))
+
+
+def deliver(db, pc: bool, send) -> int:
+    """Navbatdagi eventlarni Telegramga yuboradi. send(chat, text) — internet yo'q bo'lsa Offline ko'taradi.
+    Yuborilgani tg_at bilan belgilanadi (qayta yuborilmaydi); xato bo'lsa tg_error/tg_tries yoziladi."""
+    from collections import Counter
+    from . import settings as stt
+    evs = pending(db, pc)
+    status["pending"] = len(evs)
+    if not evs:
+        return 0
+    to = chats(db)
+    now = datetime.now()
+    if not to:   # sozlamada o'chirilgan yoki egasi botga hali kirmagan — navbat to'planib qolmasin
+        for e in evs:
+            e.tg_at, e.tg_error = now, "yuborilmadi: qabul qiluvchi yo'q yoki xabarlar o'chirilgan"
+        db.commit()
+        status["pending"] = 0
+        return 0
+    shop = stt.get_all(db).get("shop_name", "")
+    plan: list[tuple[list, str]] = []
+    if len(evs) > BATCH:
+        cnt = Counter(e.kind for e in evs)
+        sales = [e for e in evs if e.kind == "sale.created"]
+        t = [f"📥 <b>{len(evs)} ta operatsiya</b> (internet yo'q edi — bittada yuborildi)",
+             f"{_at(evs[0])} — {_at(evs[-1])}"]
+        if sales:
+            t.append(f"🧾 Sotuvlar: {len(sales)} ta, <b>{money(sum(e.amount for e in sales))} so'm</b>")
+        from .events import KINDS
+        t += [f"• {KINDS.get(k, k)}: {n}" for k, n in cnt.items() if k != "sale.created"]
+        t.append("<i>Batafsil: dasturda «Operatsiyalar jurnali».</i>")
+        tail = sales[-3:]
+        plan.append(([e for e in evs if e not in tail], "\n".join(t)))
+        plan += [([e], event_msg(e, db, shop)) for e in tail]
+    else:
+        plan = [([e], event_msg(e, db, shop)) for e in evs]
+    n = 0
+    for group, text in plan:
+        try:
+            if text:
+                for c in to:
+                    send(c, text)
+                    n += 1
+        except Offline as ex:
+            for e in group:
+                e.tg_error = str(ex)[:255]
+            db.commit()
+            raise
+        except Exception as ex:   # matn/format xatosi — shu event uchun, boshqalarni to'xtatmaydi
+            for e in group:
+                e.tg_tries = (e.tg_tries or 0) + 1
+                e.tg_error = repr(ex)[:255]
+            db.commit()
+            continue
+        for e in group:
+            e.tg_at, e.tg_error = datetime.now(), ""
+            e.tg_tries = (e.tg_tries or 0) + 1
+        db.commit()
+    status["pending"] = len(pending(db, pc))
+    return n
+
+
+# ---------------- kompyuter (exe): Telegramga to'g'ridan-to'g'ri ----------------
 class Offline(Exception):
     pass
 
@@ -240,40 +312,28 @@ status = {"last_ok": None, "last_error": "", "pending": 0}
 
 
 def run_once(send=None) -> int:
-    """Kompyuterda: yangi ishlar haqida Telegramga yuboradi. Internet yo'q bo'lsa — keyingi safar (navbat saqlanadi)."""
+    """Kompyuterda: navbatdagi eventlarni Telegramga yuboradi. Internet yo'q bo'lsa — keyingi safar (navbat bazada)."""
     from ..db import SessionLocal
     from . import sync as sync_service
     with _lock:
         token = sync_service.load().get("tg_token") or ""
-        st = _load_state()
+        if not token and send is None:
+            db = SessionLocal()
+            try:
+                status.update(pending=len(pending(db, True)), last_error="bot tokeni hali serverdan olinmagan")
+            finally:
+                db.close()
+            return 0
+        send = send or (lambda c, m: tg_send(token, c, m))
         db = SessionLocal()
         try:
-            msgs, nxt = collect(db, st, pc=True)
-            to = chats(db)
+            n = deliver(db, True, send)
+        except Offline as e:
+            status["last_error"] = str(e)
+            return 0
         finally:
             db.close()
-        if not st:
-            _save_state(nxt)
-            return 0
-        if not msgs or not to:
-            _save_state(nxt)
-            status["pending"] = 0
-            return 0
-        if not token and send is None:
-            status.update(pending=len(msgs), last_error="bot tokeni hali serverdan olinmagan")
-            return 0   # holat saqlanmaydi — token kelganda yuboriladi
-        send = send or (lambda c, m: tg_send(token, c, m))
-        n = 0
-        try:
-            for m in msgs:
-                for c in to:
-                    send(c, m)
-                    n += 1
-        except Offline as e:
-            status.update(pending=len(msgs), last_error=str(e))
-            return n   # holat o'zgarmaydi — internet kelganda hammasi yuboriladi
-        _save_state(nxt)
-        status.update(last_ok=datetime.now().isoformat(timespec="seconds"), last_error="", pending=0)
+        status.update(last_ok=datetime.now().isoformat(timespec="seconds"), last_error="")
         return n
 
 

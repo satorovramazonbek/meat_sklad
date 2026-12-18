@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import ONLY_LOC
-from ..models import LOCATIONS, Customer, DebtPayment, Product, Sale, User
+from ..models import LOCATIONS, Customer, DebtPayment, Product, Sale, SaleReturn, User
 
 
 def to_qty(v, unit: str = "kg") -> Decimal:
@@ -97,12 +97,37 @@ def debt_alloc(db: Session, customer_ids=None) -> dict[int, int]:
         sq = sq.where(Sale.customer_id.in_(customer_ids))
         pq = pq.where(DebtPayment.customer_id.in_(customer_ids))
     paid = {cid: int(v or 0) for cid, v in db.execute(pq)}
+    reduced = returns_debt_by_sale(db)
     out: dict[int, int] = {}
     for sid, cid, debt in db.execute(sq.order_by(Sale.created_at, Sale.id)):
+        debt = max(0, debt - reduced.get(sid, 0))      # qaytarilgan mahsulot qarzni kamaytirgan
         take = min(debt, paid.get(cid, 0))
         paid[cid] = paid.get(cid, 0) - take
         out[sid] = take
     return out
+
+
+def returns_debt_by_sale(db: Session) -> dict[int, int]:
+    return {sid: int(v or 0) for sid, v in db.execute(
+        select(SaleReturn.sale_id, func.sum(SaleReturn.debt_reduce)).where(SaleReturn.debt_reduce > 0)
+        .group_by(SaleReturn.sale_id))}
+
+
+def returns_debt(db: Session, customer_id: int | None = None, until: datetime | None = None) -> int:
+    """Qaytarish natijasida qarzdan ayirilgan summa (bekor qilinmagan cheklar bo'yicha)."""
+    q = select(func.coalesce(func.sum(SaleReturn.debt_reduce), 0)).join(Sale, Sale.id == SaleReturn.sale_id) \
+        .where(Sale.status == "done")
+    if customer_id is not None:
+        q = q.where(Sale.customer_id == customer_id)
+    if until is not None:
+        q = q.where(SaleReturn.created_at <= until)
+    return int(db.scalar(q))
+
+
+def total_debt(db: Session) -> int:
+    d = db.scalar(select(func.coalesce(func.sum(Sale.debt), 0)).where(Sale.status == "done"))
+    p = db.scalar(select(func.coalesce(func.sum(PAY_SUM), 0)).where(PAY_OK))
+    return int(d) - int(p) - returns_debt(db)
 
 
 def customer_debt(db: Session, customer_id: int, until: datetime | None = None) -> int:
@@ -113,7 +138,7 @@ def customer_debt(db: Session, customer_id: int, until: datetime | None = None) 
     if until is not None:
         q1 = q1.where(Sale.created_at <= until)
         q2 = q2.where(DebtPayment.created_at <= until)
-    return int(db.scalar(q1)) - int(db.scalar(q2))
+    return int(db.scalar(q1)) - int(db.scalar(q2)) - returns_debt(db, customer_id, until)
 
 
 def sale_out(s: Sale, full: bool = False) -> dict:

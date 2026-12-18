@@ -8,9 +8,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import DebtPayment, Expense, Product, Sale, SaleItem, StockMove, User
+from ..models import DebtPayment, Expense, Product, ReturnItem, Sale, SaleItem, SaleReturn, StockMove, User
 from ..security import admin_only, current_user, user_loc
-from .common import PAY_OK, PAY_SUM, loc_check, period, seller_view
+from .common import PAY_OK, PAY_SUM, loc_check, period, seller_view, total_debt
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -48,14 +48,27 @@ def _summary(db: Session, d1: datetime, d2: datetime, loc: str = "") -> dict:
                         sum(s.debt for s in sales))
     transfer, other = sum(s.paid_transfer or 0 for s in sales), sum(s.paid_other or 0 for s in sales)
     kg = sum(i.qty for s in sales for i in s.items if i.unit == "kg")
-    return {"count": len(sales), "revenue": revenue, "cash": cash, "card": card, "debt": debt,
+    # qaytarishlar (shu davrda qilingan, bekor qilinmagan cheklar bo'yicha) — tushum va foydadan ayiriladi
+    rq = select(SaleReturn).join(Sale, Sale.id == SaleReturn.sale_id).where(
+        SaleReturn.created_at >= d1, SaleReturn.created_at < d2, Sale.status == "done")
+    if loc:
+        rq = rq.where(SaleReturn.location == loc)
+    rets = list(db.scalars(rq))
+    r_total, r_cost = sum(r.total for r in rets), sum(r.cost for r in rets)
+    r_cash, r_card = sum(r.refund_cash for r in rets), sum(r.refund_card for r in rets)
+    gross = revenue
+    revenue, cost = gross - r_total, cost - r_cost
+    kg -= sum(i.qty for r in rets for i in r.items if i.unit == "kg")
+    return {"count": len(sales), "revenue": revenue, "gross": gross, "cash": cash, "card": card, "debt": debt,
+            "returns": r_total, "returns_count": len(rets), "returns_cost": r_cost,
+            "refund_cash": r_cash, "refund_card": r_card,
             "discount": sum(s.discount for s in sales), "cost": cost, "profit": revenue - cost,
             "transfer": transfer, "other": other,
             "debt_paid_cash": pays[0], "debt_paid_card": pays[1], "debt_paid_transfer": pays[2], "debt_paid_other": pays[3],
             "debt_paid": sum(pays),
-            "cash_in": cash + pays[0], "card_in": card + pays[1],
+            "cash_in": cash + pays[0] - r_cash, "card_in": card + pays[1] - r_card,
             "transfer_in": transfer + pays[2], "other_in": other + pays[3],
-            "kg_sold": float(kg), "avg_check": revenue // len(sales) if sales else 0}
+            "kg_sold": float(kg), "avg_check": gross // len(sales) if sales else 0}
 
 
 def _by_product(db: Session, d1, d2, loc: str = "") -> list[dict]:
@@ -64,8 +77,20 @@ def _by_product(db: Session, d1, d2, loc: str = "") -> list[dict]:
                       .join(Sale).where(Sale.created_at >= d1, Sale.created_at < d2, Sale.status == "done", *_lw(loc))
                       .group_by(SaleItem.product_id, SaleItem.name, SaleItem.unit)
                       .order_by(func.sum(SaleItem.total).desc())).all()
-    return [{"product_id": pid, "name": n, "unit": u, "qty": float(q or 0), "total": int(t or 0),
-             "profit": int((t or 0) - Decimal(c or 0))} for pid, n, u, q, t, c in rows]
+    rq = (select(ReturnItem.product_id, ReturnItem.name, func.sum(ReturnItem.qty), func.sum(ReturnItem.total),
+                 func.sum(ReturnItem.cost_price * ReturnItem.qty))
+          .join(SaleReturn, SaleReturn.id == ReturnItem.return_id).join(Sale, Sale.id == SaleReturn.sale_id)
+          .where(SaleReturn.created_at >= d1, SaleReturn.created_at < d2, Sale.status == "done", *_lw(loc))
+          .group_by(ReturnItem.product_id, ReturnItem.name))
+    ret = {(pid, n): (Decimal(str(q or 0)), int(t or 0), Decimal(str(c or 0))) for pid, n, q, t, c in db.execute(rq)}
+    out = []
+    for pid, n, u, q, t, c in rows:
+        rq_, rt, rc = ret.get((pid, n), (Decimal(0), 0, Decimal(0)))
+        q, t, c = Decimal(str(q or 0)) - rq_, int(t or 0) - rt, Decimal(str(c or 0)) - rc
+        out.append({"product_id": pid, "name": n, "unit": u, "qty": float(q), "total": t,
+                    "returned_qty": float(rq_), "returned": rt, "profit": int(t - c)})
+    out.sort(key=lambda x: -x["total"])
+    return out
 
 
 def _by_day(db: Session, d1: datetime, d2: datetime, loc: str = "") -> list[dict]:
@@ -97,9 +122,7 @@ def _by_user(db: Session, d1, d2, loc: str = "") -> list[dict]:
 
 
 def _total_debt(db: Session) -> int:
-    d = db.scalar(select(func.coalesce(func.sum(Sale.debt), 0)).where(Sale.status == "done"))
-    p = db.scalar(select(func.coalesce(func.sum(PAY_SUM), 0)).where(PAY_OK))
-    return int(d) - int(p)
+    return total_debt(db)
 
 
 @router.get("/dashboard")
@@ -203,7 +226,8 @@ def _growth(rows: list[dict]):
 
 def _period(db, d1, d2, p1, p2, loc) -> dict:
     cur, prev = _summary(db, d1, d2, loc), _summary(db, p1, p2, loc)
-    keys = ("revenue", "count", "avg_check", "profit", "kg_sold", "cash", "card", "transfer", "other", "debt")
+    keys = ("revenue", "count", "avg_check", "profit", "kg_sold", "cash", "card", "transfer", "other", "debt",
+            "gross", "returns", "returns_count", "debt_paid", "cash_in", "card_in", "refund_cash", "refund_card")
     return {**{k: cur[k] for k in keys}, "prev": {k: prev[k] for k in keys},
             "change": {k: _pct(cur[k], prev[k]) for k in ("revenue", "count", "avg_check", "profit")}}
 

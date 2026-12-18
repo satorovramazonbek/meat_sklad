@@ -697,11 +697,10 @@ def watchdog():
         time.sleep(1800)
 
 
-# ---------------- har bir sotuv / xarajat egasiga ----------------
-# Xabar matnlari va tanlash: app/services/notify.py. Do'kon kompyuteridagi (exe) ishlar haqida exe Telegramga
-# O'ZI yozadi — server boti faqat serverda bo'lganlar (WebApp, Telegram) va eski exe'lardan kelganlar haqida.
-from app.services.notify import (FEED_BATCH, _left, _who, expense_msg, produce_msg, product_msg,  # noqa: E402,F401
-                                 sale_msg)
+# ---------------- har bir operatsiya egasiga ----------------
+# Operatsiyalar jurnalidan (Event, app/services/notify.py). Do'kon kompyuteridagi (exe) ishlar haqida exe Telegramga
+# O'ZI yozadi — server boti faqat serverda bo'lganlar (WebApp, Telegram) haqida. Yuborilmasa — event navbatda qoladi.
+from app.services.notify import _left, _who, sale_msg  # noqa: E402,F401
 
 
 def _feed_chats(db) -> list[int]:
@@ -711,25 +710,19 @@ def _feed_chats(db) -> list[int]:
 
 def feed_once() -> int:
     from app.services import notify
-    s = _state()
-    st_ = s.get("feed2")
+
+    def _send(chat, text):
+        try:
+            send(chat, text)
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            raise notify.Offline(str(e))
+
     with _db() as db:
-        if st_ is None:
-            _, init = notify.collect(db, {}, pc=False)
-            if "feed_sale" in s:   # eski holatdan (1.4.1 gacha) — yuborilmay qolgani yo'qolmasin
-                init.update(sale=s["feed_sale"], exp=s.get("feed_exp", init["exp"]),
-                            prod=s.get("feed_prod", init["prod"]), mv=s.get("feed_mv", init["mv"]))
-            _update_state(feed2=init)
+        try:
+            return notify.deliver(db, False, _send)
+        except notify.Offline as e:
+            print("Telegram'ga ulanib bo'lmadi:", e)
             return 0
-        msgs, nxt = notify.collect(db, st_, pc=False)
-        to = _feed_chats(db)
-    sent = 0
-    for m in msgs:
-        for c in to:
-            send(c, m)
-            sent += 1
-    _update_state(feed2=nxt)
-    return sent
 
 
 def feeder():

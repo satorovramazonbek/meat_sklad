@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..db import WRITE_LOCK, get_db, locked
 from ..models import LOCATIONS, Product, StockMove, User, new_uid
+from ..services import events
 from ..services import settings as st
 from ..security import current_user, intake_only, loc_guard, staff_only, user_loc
 from ..config import ONLY_LOC
@@ -67,6 +68,17 @@ class TransferIn(BaseModel):
     note: str = ""
 
 
+def _pdata(p: Product, q, loc: str) -> dict:
+    return {"product_id": p.id, "product_uid": p.uid, "name": p.name, "unit": p.unit, "quantity": float(q),
+            "location": loc, "stock_after": float(stock_of(p, loc))}
+
+
+def _price_event(db, p: Product, old: int, user, loc: str = "shop"):
+    events.emit(db, "product.price_changed", ref=p.uid, location=loc, user=user, amount=p.price,
+                title=f"Narx o'zgardi: {p.name} {old:,} → {p.price:,}".replace(",", " "),
+                data={"product_id": p.id, "name": p.name, "unit": p.unit, "old_price": old, "new_price": p.price})
+
+
 def _product(db: Session, pid: int) -> Product:
     p = db.get(Product, pid, with_for_update={"of": Product})
     if not p:
@@ -92,10 +104,20 @@ def stock_in(data: StockIn, db: Session = Depends(get_db), user: User = Depends(
     if data.price is not None:
         if data.price < 0:
             raise HTTPException(400, "Narx manfiy bo'lmaydi")
+        pass
+    old_price = p.price
+    if data.price is not None:
         p.price = int(data.price)
     add_stock(p, loc, q)
-    db.add(StockMove(product_id=p.id, kind="in", qty=q, cost_price=cost, supplier=data.supplier.strip(),
-                     note=data.note.strip(), user_id=user.id, location=loc))
+    mv = StockMove(product_id=p.id, kind="in", qty=q, cost_price=cost, supplier=data.supplier.strip(),
+                   note=data.note.strip(), user_id=user.id, location=loc)
+    db.add(mv)
+    db.flush()
+    events.emit(db, "stock.in", ref=mv.uid, location=loc, user=user, amount=int(q * cost),
+                title=f"Kirim: {p.name} +{float(q):g} {'kg' if p.unit == 'kg' else 'dona'}",
+                data={**_pdata(p, q, loc), "cost_price": cost, "supplier": mv.supplier, "note": mv.note})
+    if p.price != old_price:
+        _price_event(db, p, old_price, user, loc)
     db.commit()
     return product_out(p)
 
@@ -110,8 +132,13 @@ def write_off(data: WriteOff, db: Session = Depends(get_db), user: User = Depend
     if q <= 0 or q > stock_of(p, loc):
         raise HTTPException(400, f"Miqdor 0 dan katta va qoldiqdan ({float(stock_of(p, loc)):g}) oshmasin")
     add_stock(p, loc, -q)
-    db.add(StockMove(product_id=p.id, kind="writeoff", qty=-q, cost_price=p.cost_price,
-                     note=data.note.strip() or "Hisobdan chiqarildi", user_id=user.id, location=loc))
+    mv = StockMove(product_id=p.id, kind="writeoff", qty=-q, cost_price=p.cost_price,
+                   note=data.note.strip() or "Hisobdan chiqarildi", user_id=user.id, location=loc)
+    db.add(mv)
+    db.flush()
+    events.emit(db, "stock.out", ref=mv.uid, location=loc, user=user, amount=int(q * p.cost_price),
+                title=f"Chiqim: {p.name} −{float(q):g} {'kg' if p.unit == 'kg' else 'dona'}",
+                data={**_pdata(p, q, loc), "note": mv.note})
     db.commit()
     return product_out(p)
 
@@ -128,8 +155,13 @@ def adjust(data: Adjust, db: Session = Depends(get_db), user: User = Depends(sta
     diff = actual - stock_of(p, loc)
     if diff:
         add_stock(p, loc, diff)
-        db.add(StockMove(product_id=p.id, kind="adjust", qty=diff, cost_price=p.cost_price,
-                         note=data.note.strip() or "Inventarizatsiya", user_id=user.id, location=loc))
+        mv = StockMove(product_id=p.id, kind="adjust", qty=diff, cost_price=p.cost_price,
+                       note=data.note.strip() or "Inventarizatsiya", user_id=user.id, location=loc)
+        db.add(mv)
+        db.flush()
+        events.emit(db, "stock.adjust", ref=mv.uid, location=loc, user=user, amount=int(diff * p.cost_price),
+                    title=f"Qoldiq tuzatildi: {p.name} {'+' if diff > 0 else ''}{float(diff):g}",
+                    data={**_pdata(p, diff, loc), "actual": float(actual), "note": mv.note})
         db.commit()
     return product_out(p)
 
@@ -160,6 +192,8 @@ def transfer(data: TransferIn, db: Session = Depends(get_db), user: User = Depen
         add_stock(p, src, -q)
         db.add(StockMove(product_id=p.id, kind="transfer", qty=-q, cost_price=p.cost_price, note=note,
                          user_id=user.id, location=src, ref=ref, supplier=who))
+        events.emit(db, "stock.transfer", ref=ref, location=src, user=user, amount=int(q * p.cost_price), title=note,
+                    data={**_pdata(p, q, src), "from": src, "to": dst, "receiver": who})
         db.commit()
         return product_out(p)
     u = "kg" if p.unit == "kg" else "dona"
@@ -170,6 +204,8 @@ def transfer(data: TransferIn, db: Session = Depends(get_db), user: User = Depen
                      user_id=user.id, location=src, ref=ref, supplier=who))
     db.add(StockMove(product_id=p.id, kind="transfer", qty=q, cost_price=p.cost_price, note=note,
                      user_id=user.id, location=dst, ref=ref, supplier=who))
+    events.emit(db, "stock.transfer", ref=ref, location=src, user=user, amount=int(q * p.cost_price),
+                title=f"{p.name}: {note}", data={**_pdata(p, q, src), "from": src, "to": dst, "receiver": who})
     db.commit()
     return product_out(p)
 

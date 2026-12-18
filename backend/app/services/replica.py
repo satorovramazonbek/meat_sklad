@@ -13,13 +13,15 @@ from decimal import Decimal
 from sqlalchemy import event, func, inspect, select, text
 from sqlalchemy.orm import Session
 
-from ..models import (Category, Customer, DebtPayment, Expense, Product, Production, Sale, SaleItem, Setting,
-                      StockMove, Tombstone, User, new_uid)
+from ..models import (Category, Customer, DebtPayment, Event, Expense, Product, Production, ReturnItem, Sale,
+                      SaleItem, SaleReturn, Setting, StockMove, Tombstone, User, new_uid)
 
-ORDER = [User, Category, Customer, Product, Setting, Sale, SaleItem, StockMove, DebtPayment, Expense, Production]
+ORDER = [User, Category, Customer, Product, Setting, Sale, SaleItem, SaleReturn, ReturnItem, StockMove, DebtPayment,
+         Expense, Production, Event]
 BY_TABLE = {m.__tablename__: m for m in ORDER}
 SKIP_COLS = {"id", "rev"}
-DERIVED = {Product: {"stock", "wh_stock"}}          # sinxron qilinmaydi va "o'zgarish" hisoblanmaydi
+DERIVED = {Product: {"stock", "wh_stock"},
+           Event: {"tg_at", "tg_tries", "tg_error"}}   # Telegram holati — har bazada o'ziniki          # sinxron qilinmaydi va "o'zgarish" hisoblanmaydi
 NATURAL = {User: "username", Category: "name"}      # ikki tomonda alohida yaratilsa — bitta deb olinadi
 
 

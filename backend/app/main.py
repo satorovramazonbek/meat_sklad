@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import APP_MODE, FRONTEND_DIR
 from .db import Base, engine
-from .routers import auth, backup, catalog, customers, expenses, productions, reports, sales, stock, sync, system
+from .routers import auth, backup, catalog, customers, events, expenses, productions, reports, sales, stock, sync, system
 from .version import VERSION
 from .services import replica  # noqa: F401  — sinxron uchun rev belgilash (before_flush)
 
@@ -33,7 +33,7 @@ async def lifespan(_app):
 app = FastAPI(title="Go'sht Sklad", version=VERSION, lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
-for r in (auth, catalog, stock, productions, sales, customers, expenses, reports, system, sync, backup):
+for r in (auth, catalog, stock, productions, sales, customers, expenses, events, reports, system, sync, backup):
     app.include_router(r.router)
 
 @app.get("/api/health")

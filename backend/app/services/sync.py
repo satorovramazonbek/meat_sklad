@@ -70,6 +70,13 @@ def load() -> dict:
         c = dict(DEFAULT)
     if c.get("interval_minutes") not in INTERVALS:
         c["interval_minutes"] = 20
+    if not c.get("device_id"):   # har bir kompyuterning o'z ID'si (bir marta yaratiladi)
+        import uuid
+        c["device_id"] = "pc-" + uuid.uuid4().hex[:12]
+        try:
+            _save(c)
+        except OSError:
+            pass
     return c
 
 
@@ -119,7 +126,9 @@ def _tg_status(c: dict) -> dict:
 
 def _request(c: dict, method: str, path: str, body: dict | None = None) -> dict:
     data = gzip.compress(json.dumps(body, ensure_ascii=False).encode()) if body is not None else None
-    headers = {"X-Sync-Key": c["key"], "Accept-Encoding": "gzip"}
+    from ..version import VERSION
+    headers = {"X-Sync-Key": c["key"], "Accept-Encoding": "gzip", "X-Device-Id": c.get("device_id", ""),
+               "X-App-Version": VERSION}
     if data is not None:
         headers.update({"Content-Type": "application/json", "Content-Encoding": "gzip"})
     req = urllib.request.Request(c["url"] + path, data=data, method=method, headers=headers)
@@ -181,11 +190,61 @@ def sync_now() -> dict:
             if got.get("tg_token") and got["tg_token"] != c.get("tg_token"):
                 c["tg_token"] = got["tg_token"]   # Telegram xabarlarini kompyuter o'zi yuboradi (notify.py)
             c["last_ok"], c["last_error"] = c["last_attempt"], ""
+            try:
+                _reconcile(c)
+            except Exception as e:   # solishtirish xatosi sinxronni buzmasin
+                c["reconcile_error"] = str(e)[:200]
             c["last_stats"] = {"sent": sent, "received": received, "conflicts": stats.get("conflicts", [])[:20]}
         except Exception as e:
             c["last_error"] = str(e)
         _save(c)
         return public(c)
+
+
+RECONCILE_EVERY = timedelta(hours=1)
+RECONCILE_DAYS = 14
+
+
+def _reconcile(c: dict, force: bool = False) -> dict:
+    """Server bilan solishtirish: so'nggi kunlardagi yozuvlarning uid'lari serverda bormi? Yo'qlarini qayta yuborish
+    navbatiga qo'yadi (rev oshiriladi — keyingi sinxronda ketadi). Soatiga bir marta."""
+    from sqlalchemy import select, update
+    from ..db import SessionLocal
+    from ..models import DebtPayment, Event, Expense, Product, Production, ReturnItem, Sale, SaleItem, SaleReturn, StockMove
+    from . import replica
+    last = c.get("reconciled_at")
+    if not force and last and datetime.now() - datetime.fromisoformat(last) < RECONCILE_EVERY:
+        return {}
+    since = datetime.now() - timedelta(days=RECONCILE_DAYS)
+    models = [Sale, SaleReturn, DebtPayment, Expense, StockMove, Production, Event]
+    db = SessionLocal()
+    try:
+        tables = {m.__tablename__: list(db.scalars(select(m.uid).where(m.created_at >= since))) for m in models}
+        tables["products"] = list(db.scalars(select(Product.uid)))
+        # chek qatorlari ham (chek qaytsa-yu qatorlari qaytmasa — tannarx va mahsulot statistikasi noto'g'ri bo'ladi)
+        tables["sale_items"] = list(db.scalars(select(SaleItem.uid).join(Sale, Sale.id == SaleItem.sale_id)
+                                               .where(Sale.created_at >= since)))
+        tables["return_items"] = list(db.scalars(select(ReturnItem.uid).join(SaleReturn, SaleReturn.id == ReturnItem.return_id)
+                                                 .where(SaleReturn.created_at >= since)))
+        r = _request(c, "POST", "/api/sync/reconcile", {"tables": tables})
+        missing = r.get("missing") or {}
+        n = 0
+        if missing:
+            rev = replica.next_rev(db.connection())
+            for tbl, uids in missing.items():
+                m = replica.BY_TABLE.get(tbl)
+                if m is None:
+                    continue
+                for i in range(0, len(uids), 500):
+                    n += db.execute(update(m).where(m.uid.in_(uids[i:i + 500])).values(rev=rev)).rowcount
+            db.commit()
+        c["reconciled_at"] = datetime.now().isoformat(timespec="seconds")
+        c["reconcile"] = {"checked": r.get("checked", 0), "resent": n}
+        if n:
+            kick()
+        return c["reconcile"]
+    finally:
+        db.close()
 
 
 def _adopt_url(c: dict, new: str | None):

@@ -18,6 +18,7 @@ from ..config import APP_MODE
 from ..db import WRITE_LOCK, get_db
 from ..models import LOCATIONS, Product, Production, Sale, SaleItem, StockMove, User, new_uid
 from ..security import admin_only, current_user, intake_only, loc_guard, user_loc
+from ..services import events
 from ..services import settings as st
 from .common import add_stock, loc_check, period, product_out, stock_of, to_qty
 
@@ -135,6 +136,14 @@ def create_production(db: Session, user: User, data: ProductionIn) -> Production
     src = ", ".join(f"{p.name} {float(q):g} {_unit(p)}" for p, q in used)
     db.add(StockMove(product_id=out.id, kind="produce", qty=oq, cost_price=unit_cost, ref=pr.uid, user_id=user.id,
                      location=loc, note=f"Tayyorlandi (№ {pr.no}): {src}" + (f" · {note}" if note else "")))
+    events.emit(db, "production.created", ref=pr.uid, location=loc, user=user, amount=int(total),
+                title=f"Tayyorlandi № {pr.no}: {out.name} +{float(oq):g} {_unit(out)}",
+                data={"production_uid": pr.uid, "no": pr.no, "output": {"product_id": out.id, "name": out.name,
+                                                                        "quantity": float(oq), "unit": out.unit,
+                                                                        "stock_after": float(stock_of(out, loc))},
+                      "inputs": [{"product_id": p.id, "name": p.name, "quantity": float(q), "unit": p.unit,
+                                  "cost_price": p.cost_price, "stock_after": float(stock_of(p, loc))} for p, q in used],
+                      "total_cost": int(total), "unit_cost": unit_cost, "price": out.price, "note": note})
     db.commit()
     db.refresh(pr)
     return pr
@@ -257,6 +266,10 @@ def void_production(pid: int, data: VoidIn, db: Session = Depends(get_db), user:
             db.add(StockMove(product_id=p.id, kind="produce_void", qty=q, cost_price=m.cost_price, ref=pr.uid,
                              user_id=user.id, location=loc, note=f"Tayyorlash № {pr.no} bekor qilindi — qaytdi: {reason}"))
         pr.status, pr.voided_at, pr.void_user_id, pr.void_reason = "void", datetime.now(), user.id, reason
+        events.emit(db, "production.voided", ref=pr.uid, location=loc, user=user, amount=pr.total_cost,
+                    title=f"Tayyorlash № {pr.no} bekor qilindi: {pr.output_name}",
+                    data={"production_uid": pr.uid, "no": pr.no, "output": pr.output_name,
+                          "quantity": float(pr.output_qty), "reason": reason})
         db.commit()
         db.refresh(pr)
         return production_out(db, pr, full=True)

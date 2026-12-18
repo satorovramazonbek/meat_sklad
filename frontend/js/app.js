@@ -16,6 +16,7 @@ const PAGES = {
   expenses: { title: "Xarajatlar", short: "Xarajat", icon: "wallet", intake: true, loc: true, load: () => import("./pages/expenses.js") },
   customers: { title: "Xaridorlar va qarzlar", short: "Xaridorlar", icon: "users", load: () => import("./pages/customers.js") },
   labels: { title: "Yorliq / shtrix-kod", short: "Yorliq", icon: "barcode", write: true, load: () => import("./pages/labels.js") },
+  events: { title: "Operatsiyalar jurnali", short: "Jurnal", icon: "history", admin: true, load: () => import("./pages/events.js") },
   settings: { title: "Sozlamalar", short: "Sozlamalar", icon: "gear", load: () => import("./pages/settings.js") },
 };
 // Pastki menyu rolga qarab: 4 ta asosiy bo'lim + «Menyu» (faqat pastda YO'Q bo'limlar — takror yo'q)

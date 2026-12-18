@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import Category, Product, SaleItem, StockMove, User
 from ..security import admin_only, current_user, intake_only, loc_guard
+from ..services import events
 from ..services import settings as st
 from ..services.barcode import parse_weight_code
 from ..config import ONLY_LOC
@@ -162,6 +163,16 @@ def _check_unique(db: Session, p: Product, data: ProductIn):
     p.min_stock, p.is_active, p.semi = to_qty(data.min_stock), data.is_active, bool(data.semi)
 
 
+def stock_of_loc(p: Product, loc: str):
+    return (p.wh_stock or 0) if loc == "sklad" else (p.stock or 0)
+
+
+def _price_event(db, p: Product, old: int, user):
+    events.emit(db, "product.price_changed", ref=p.uid, location=p.home or "shop", user=user, amount=p.price,
+                title=f"Narx o'zgardi: {p.name} {old:,} → {p.price:,}".replace(",", " "),
+                data={"product_id": p.id, "name": p.name, "unit": p.unit, "old_price": old, "new_price": p.price})
+
+
 @router.post("/products")
 def add_product(data: ProductIn, db: Session = Depends(get_db), user: User = Depends(intake_only)):
     """Yangi tovar: egasi, mudir yoki omborchi (umuman yangi tovar kelganda). Tahrirlash/o'chirish — faqat egasi."""
@@ -178,18 +189,28 @@ def add_product(data: ProductIn, db: Session = Depends(get_db), user: User = Dep
         add_stock(p, loc, q)
         db.add(StockMove(product_id=p.id, kind="in", qty=q, cost_price=p.cost_price,
                          note="Yangi tovar: birinchi kirim", user_id=user.id, location=loc))
+    u = "kg" if p.unit == "kg" else "dona"
+    events.emit(db, "product.created", ref=p.uid, location=loc, user=user, amount=p.price,
+                title=f"Yangi tovar: {p.name}" + (" (yarim tayyor)" if p.semi else ""),
+                data={"product_id": p.id, "name": p.name, "unit": p.unit, "plu": p.plu, "barcode": p.barcode,
+                      "price": p.price, "cost_price": p.cost_price, "semi": p.semi, "location": loc,
+                      "category": p.category.name if p.category else "",
+                      "initial_stock": float(stock_of_loc(p, loc)), "unit_name": u})
     db.commit()
     return product_out(p)
 
 
 @router.put("/products/{pid}")
-def edit_product(pid: int, data: ProductIn, db: Session = Depends(get_db), _=Depends(admin_only)):
+def edit_product(pid: int, data: ProductIn, db: Session = Depends(get_db), user: User = Depends(admin_only)):
     p = db.get(Product, pid)
     if not p:
         raise HTTPException(404, "Tovar topilmadi")
     if p.unit != data.unit and (p.stock != 0 or (p.wh_stock or 0) != 0):
         raise HTTPException(400, "Qoldig'i bor tovarning o'lchov birligini o'zgartirib bo'lmaydi")
+    old = p.price
     _check_unique(db, p, data)
+    if p.price != old:
+        _price_event(db, p, old, user)
     db.commit()
     return product_out(p)
 
@@ -199,14 +220,17 @@ class PriceIn(BaseModel):
 
 
 @router.put("/products/{pid}/price")
-def set_price(pid: int, data: PriceIn, db: Session = Depends(get_db), _=Depends(admin_only)):
+def set_price(pid: int, data: PriceIn, db: Session = Depends(get_db), user: User = Depends(admin_only)):
     """Kassadan: bazadagi sotish narxini yangilash."""
     p = db.get(Product, pid)
     if not p:
         raise HTTPException(404, "Tovar topilmadi")
     if data.price <= 0:
         raise HTTPException(400, "Narx 0 dan katta bo'lishi kerak")
+    old = p.price
     p.price = data.price
+    if p.price != old:
+        _price_event(db, p, old, user)
     db.commit()
     return product_out(p)
 
