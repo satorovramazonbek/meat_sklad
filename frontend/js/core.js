@@ -33,7 +33,8 @@ export async function api(path, { method = "GET", body, raw = false } = {}) {
     throw new Error("Server bilan aloqa yo'q. Internetni tekshiring.");
   }
   setOnline(true);
-  if (res.status === 401 && !path.startsWith("/api/auth/")) {
+  // eski/yaroqsiz token (masalan, server qayta o'rnatilgan) — «aloqa yo'q» emas, parol oynasiga qaytaramiz
+  if (res.status === 401 && (!path.startsWith("/api/auth/") || path === "/api/auth/me")) {
     logout();
     throw new Error("Sessiya tugadi, qayta kiring");
   }
