@@ -27,6 +27,8 @@ _started = False
 
 def _preset_path():
     import sys
+    if os.environ.get("SYNC_PRESET"):          # sinov uchun (exe'da — o'rnatuvchi qo'ygan fayl exe yonida)
+        return Path(os.environ["SYNC_PRESET"])
     return Path(sys.executable).parent / "sync_preset.json" if getattr(sys, "frozen", False) else None
 
 
@@ -41,10 +43,11 @@ def enroll_from_preset() -> bool:
     except Exception:
         d = {}
     url, code = str(d.get("url") or DEFAULT_URL).strip().rstrip("/"), str(d.get("code") or "").strip()
-    c = load()
-    if c["key"] or not code:      # allaqachon ulangan yoki kod yo'q — fayl kerak emas
+    if not code:
         p.unlink(missing_ok=True)
         return False
+    # eski o'rnatishda kalit qolgan bo'lsa ham kodni ishlatamiz: kalit eskirgan/noto'g'ri bo'lishi mumkin —
+    # «ulangan» o'rnatuvchi o'rnatilgan bo'lsa, kompyuter albatta shu serverga qayta ulansin (ma'lumot o'zgarmaydi)
     req = urllib.request.Request(url + "/api/sync/enroll", data=json.dumps({"code": code}).encode(), method="POST",
                                  headers={"Content-Type": "application/json"})
     try:
