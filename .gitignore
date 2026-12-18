@@ -14,3 +14,4 @@ dist/
 sync_preset*.json
 exe/
 hujjatlar/
+.demo/
