@@ -278,7 +278,7 @@ _kicked = {"at": 0.0}
 
 
 def kick():
-    """Sotuv/xarajat bo'ldi — tez orada (≈1 daqiqa ichida) serverga yuborish, egasi botda darrov ko'rsin.
+    """Amal bo'ldi — bir necha soniyada serverga yuborish (CEO qoldiq va sotuvni jonli ko'radi).
     Internet bo'lmasa — oddiy jadval bo'yicha keyinroq yuboriladi."""
     _kicked["at"] = time.time()
     _wake.set()
@@ -286,10 +286,13 @@ def kick():
     notify.kick()   # Telegram xabari — sinxronni kutmasdan, darhol
 
 
+KICK_BATCH = 5   # amaldan keyin shuncha soniya kutib yuboriladi (kassada ketma-ket urilgan cheklar bitta so'rovda)
+
+
 def _kick_due(c: dict) -> bool:
     if not _kicked["at"] or not c["interval_minutes"] or not c["url"] or not c["key"]:
         return False
-    if time.time() - _kicked["at"] < 20:     # bir nechta sotuvni bitta yuborishga yig'amiz
+    if time.time() - _kicked["at"] < KICK_BATCH:   # ketma-ket amallarni bitta yuborishga yig'amiz
         return False
     if c["last_error"] and c["last_attempt"]:  # internet yo'q — har sotuvda qayta urinmaymiz
         return datetime.now() - datetime.fromisoformat(c["last_attempt"]) >= timedelta(minutes=2)
@@ -310,7 +313,7 @@ def _loop():
                 sync_now()
         except Exception:
             pass
-        _wake.wait(30 if not _kicked["at"] else 22)
+        _wake.wait(30 if not _kicked["at"] else KICK_BATCH + 1)
         _wake.clear()
 
 

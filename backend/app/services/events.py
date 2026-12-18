@@ -40,7 +40,34 @@ def emit(db, kind: str, *, ref: str = "", location: str = "shop", user=None, amo
               title=(title or KINDS.get(kind, kind))[:255], user_id=user.id if user else None,
               data=json.dumps({**(data or {}), "user": who(user)}, ensure_ascii=False, default=str))
     db.add(e)
+    _kick_after_commit(db)
     return e
+
+
+def _kick_after_commit(db):
+    """Kompyuterda: amal saqlangan zahoti — serverga yuborish (bir necha soniyada, «jonli» qoldiq) va Telegram xabari.
+    Hamma amal uchun bir xil: sotuv, tovar qo'shish, kirim, ko'chirish, ishlab chiqarish, xarajat va h.k."""
+    from ..config import APP_MODE
+    if APP_MODE != "local" or db.info.get("_ev_kick"):
+        return
+    from sqlalchemy import event as sa_event
+
+    def _after(_s):
+        db.info.pop("_ev_kick", None)
+        try:
+            from . import sync
+            sync.kick()
+        except Exception:
+            pass
+
+    def _rollback(_s):
+        db.info.pop("_ev_kick", None)
+        if sa_event.contains(db, "after_commit", _after):
+            sa_event.remove(db, "after_commit", _after)
+
+    db.info["_ev_kick"] = True
+    sa_event.listen(db, "after_commit", _after, once=True)
+    sa_event.listen(db, "after_soft_rollback", _rollback, once=True)
 
 
 # ---- tayyor payload'lar ----

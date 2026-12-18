@@ -115,7 +115,8 @@ def stock_in(data: StockIn, db: Session = Depends(get_db), user: User = Depends(
     db.flush()
     events.emit(db, "stock.in", ref=mv.uid, location=loc, user=user, amount=int(q * cost),
                 title=f"Kirim: {p.name} +{float(q):g} {'kg' if p.unit == 'kg' else 'dona'}",
-                data={**_pdata(p, q, loc), "cost_price": cost, "supplier": mv.supplier, "note": mv.note})
+                data={**_pdata(p, q, loc), "cost_price": cost, "price": p.price, "total_cost": int(q * cost),
+                      "supplier": mv.supplier, "note": mv.note})
     if p.price != old_price:
         _price_event(db, p, old_price, user, loc)
     db.commit()

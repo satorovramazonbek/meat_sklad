@@ -172,7 +172,9 @@ def event_msg(e, db, shop: str = "") -> str | None:
         name = {"stock.in": "Kirim", "stock.out": "Hisobdan chiqarildi", "stock.adjust": "Qoldiq tuzatildi"}[k]
         sign = "+" if k == "stock.in" or (k == "stock.adjust" and d.get("quantity", 0) > 0) else ("−" if k == "stock.out" else "")
         t = (f"{KIND_ICON[k]} <b>{name}: {h(d.get('name'))} {sign}{qty(abs(d.get('quantity', 0)), d.get('unit'))}</b> · {loc} · {_at(e)}"
-             + (f"\nTannarx: {money(d['cost_price'])}" if k == "stock.in" and d.get("cost_price") else "")
+             + (f"\nKelish narxi: {money(d['cost_price'])} · jami <b>{money(d.get('total_cost') or e.amount)} so'm</b>"
+                + (f"\nSotish narxi: {money(d['price'])}" if d.get("price") else "")
+                if k == "stock.in" and d.get("cost_price") else "")
              + (f" · yetkazuvchi: {h(d['supplier'])}" if d.get("supplier") else "")
              + (f"\n📝 {h(d['note'])}" if d.get("note") else "")
              + (f"\nQoldiq: {qty((p.wh_stock if e.location == 'sklad' else p.stock) or 0, p.unit)}" if p else ""))
