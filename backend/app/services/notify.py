@@ -193,7 +193,11 @@ def event_msg(e, db, shop: str = "") -> str | None:
     if k == "production.created":
         o = d.get("output") or {}
         t = [f"🍖 <b>Tayyorlandi № {h(d.get('no'))}: {h(o.get('name'))} +{qty(o.get('quantity', 0), o.get('unit'))}</b> · {loc} · {_at(e)}"]
-        t += [f"• {h(x['name'])} — {qty(x['quantity'], x['unit'])} olindi" for x in d.get("inputs", [])]
+        fr, to = d.get("from"), d.get("to")
+        t += [f"• {h(x['name'])} — {qty(x['quantity'], x['unit'])} olindi" + (f" ({LOCS.get(fr, fr).lower()}dan)" if fr and to and fr != to else "")
+              for x in d.get("inputs", [])]
+        if fr and to and fr != to:
+            t.append(f"📍 {LOCS.get(fr, fr)}dan olindi → tayyor mahsulot {LOCS.get(to, to).lower()}ga")
         t.append(f"1 {'kg' if o.get('unit') == 'kg' else 'dona'} tannarxi: {money(d.get('unit_cost', 0))} · sotish narxi {money(d.get('price', 0))}")
         return "\n".join(t) + _by(d)
     if k == "production.voided":

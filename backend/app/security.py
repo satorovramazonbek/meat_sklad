@@ -57,7 +57,7 @@ def admin_only(user: User = Depends(current_user)) -> User:
     return user
 
 
-ROLES = {"admin": "Egasi / administrator", "manager": "Mudir", "keeper": "Omborchi (kirim va xarajat)", "seller": "Sotuvchi"}
+ROLES = {"admin": "Administrator (kirim, xarajat, hammasi)", "manager": "Mudir", "seller": "Sotuvchi (do'kon + sklad)"}
 
 
 def staff_only(user: User = Depends(current_user)) -> User:
@@ -68,9 +68,23 @@ def staff_only(user: User = Depends(current_user)) -> User:
 
 
 def intake_only(user: User = Depends(current_user)) -> User:
-    """Tovar kirimi va xarajat: administrator, mudir yoki omborchi."""
-    if user.role not in ("admin", "manager", "keeper"):
-        raise HTTPException(403, "Bu amal omborchi, mudir yoki administrator uchun")
+    """Tovar kirimi, yangi tovar va xarajat: administrator yoki mudir."""
+    if user.role not in ("admin", "manager"):
+        raise HTTPException(403, "Tovar kirimi va xarajat — administrator uchun")
+    return user
+
+
+def producer(user: User = Depends(current_user)) -> User:
+    """Yarim tayyor mahsulot uchun tovar berish (ishlab chiqarish): administrator, mudir yoki sotuvchi."""
+    if user.role not in ("admin", "manager", "seller"):
+        raise HTTPException(403, "Bu amal uchun ruxsat yo'q")
+    return user
+
+
+def mover(user: User = Depends(current_user)) -> User:
+    """Ko'chirish: administrator, mudir; sotuvchi — faqat skladdan do'konga (tekshiruv endpointda)."""
+    if user.role not in ("admin", "manager", "seller"):
+        raise HTTPException(403, "Bu amal uchun ruxsat yo'q")
     return user
 
 

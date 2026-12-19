@@ -11,6 +11,7 @@ const PAGES = {
   pos: { title: "Kassa", short: "Kassa", icon: "cart", kbd: "F2", write: true, loc: true, load: () => import("./pages/pos.js") },
   sales: { title: "Sotuvlar", short: "Sotuvlar", icon: "receipt", loc: true, load: () => import("./pages/sales.js") },
   products: { title: "Tovarlar", short: "Tovarlar", icon: "box", loc: true, load: () => import("./pages/products.js") },
+  sklad: { title: "Sklad", short: "Sklad", icon: "box", seller: true, write: true, load: () => import("./pages/sklad.js") },
   stock: { title: "Kirim, chiqim, ko'chirish", short: "Kirim", icon: "in", intake: true, write: true, loc: true, load: () => import("./pages/stock.js") },
   production: { title: "Ishlab chiqarish", short: "Ishlab ch.", icon: "meat", intake: true, loc: true, load: () => import("./pages/production.js") },
   expenses: { title: "Xarajatlar", short: "Xarajat", icon: "wallet", intake: true, loc: true, load: () => import("./pages/expenses.js") },
@@ -25,7 +26,7 @@ const MOBILE_NAV = () => {
   const main = r === "admin" ? ["dashboard", "reports", "sales", "products"]
     : r === "manager" ? ["dashboard", "pos", "stock", "products"]
     : r === "keeper" ? ["stock", "production", "expenses", "products"]
-    : ["pos", "sales", "customers", "products"];
+    : ["pos", "sales", "sklad", "customers"];
   return main.filter(allowed).concat("more");
 };
 
@@ -146,7 +147,8 @@ function renderSetup(root) {
 
 const KEEPER_PAGES = ["stock", "production", "expenses", "products", "settings"];   // omborchi: kirim, xarajat, tovarlar
 const allowed = (k) => PAGES[k] && (!PAGES[k].admin || isAdmin()) && (!PAGES[k].staff || canStock())
-  && (!PAGES[k].intake || canIntake()) && (!isKeeper() || KEEPER_PAGES.includes(k)) && !(PAGES[k].write && state.readOnly);
+  && (!PAGES[k].intake || canIntake()) && (!isKeeper() || KEEPER_PAGES.includes(k)) && !(PAGES[k].write && state.readOnly)
+  && (!PAGES[k].seller || state.user.role === "seller");
 
 function renderShell(root) {
   const nav = Object.entries(PAGES).filter(([k]) => allowed(k))
@@ -221,7 +223,7 @@ function showMore() {
   const rest = Object.entries(PAGES).filter(([k]) => allowed(k) && !inBar.includes(k));
   const who = state.user.full_name || state.user.username;
   el.innerHTML = `<div class="card pad row nowrap me-card"><span class="ic-av">${esc((who[0] || "?").toUpperCase())}</span>
-      <div><b>${esc(who)}</b><div class="muted">${{ admin: "Egasi (CEO)", manager: "Menejer", keeper: "Omborchi", seller: "Sotuvchi" }[state.user.role] || ""}${state.user.location ? " · " + LOCS[state.user.location] : ""}</div></div></div>
+      <div><b>${esc(who)}</b><div class="muted">${{ admin: "Administrator", manager: "Menejer", seller: "Sotuvchi" }[state.user.role] || ""}${state.user.location ? " · " + LOCS[state.user.location] : ""}</div></div></div>
     ${rest.length ? `<div class="card mt"><nav class="more-list">${rest.map(([k, p]) => `<a href="#/${k}">${icon(p.icon)}<span>${p.title}</span></a>`).join("")}</nav></div>` : ""}
     <div class="card mt"><nav class="more-list"><a href="javascript:void 0" id="lo2" class="out">${icon("logout")}<span>Chiqish</span></a></nav></div>
     <p class="faint" style="text-align:center;font-size:.8rem;margin:16px 0 0">Go'sht Sklad · versiya ${esc(state.version || "")}</p>`;

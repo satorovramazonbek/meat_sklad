@@ -48,6 +48,8 @@ def create_sale(data: SaleIn, db: Session = Depends(get_db), user: User = Depend
     customer = customer_or_404(db, data.customer_id) if data.customer_id else None
     loc = loc_check(data.location)
     loc_guard(user, loc)
+    if user.role == "seller" and loc != "shop":
+        raise HTTPException(403, "Sotuvchi faqat do'kondan sotadi (skladdan — do'konga berish)")
 
     sale = Sale(user_id=user.id, customer_id=customer.id if customer else None, note=data.note.strip(),
                 location=loc, customer=customer, user=user)

@@ -52,8 +52,14 @@ def _m2_sync(conn):
     _meta_set(conn, "rev", 1)
 
 
+def _m3_no_keeper(conn):
+    """Omborchi («kirim») roli olib tashlandi: kirimni administrator qiladi. Bunday xodimlar o'chiriladi (yozuvlari qoladi)."""
+    conn.execute(text("UPDATE users SET is_active = 0 WHERE role = 'keeper'"))
+
+
 MIGRATIONS: list[tuple[int, str, callable]] = [
     (2, "Sinxron (uid/rev), sklad qoldig'i, chek raqami", _m2_sync),
+    (3, "Omborchi roli olib tashlandi", _m3_no_keeper),
 ]
 
 

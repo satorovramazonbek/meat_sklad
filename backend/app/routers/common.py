@@ -65,7 +65,8 @@ def seller_view(user: User, rows):
         return rows
     def strip(d):
         if isinstance(d, dict):
-            for k in ("cost_price", "cost", "profit", "sum", "stock_value"):
+            for k in ("cost_price", "cost", "profit", "sum", "stock_value", "unit_cost", "total_cost", "profit_per_unit",
+                      "made_cost"):
                 d.pop(k, None)
             for v in d.values():
                 if isinstance(v, (dict, list)):

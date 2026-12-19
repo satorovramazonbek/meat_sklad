@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from ..models import Setting
 
 DEFAULTS: dict = {
+    "ceo_tg": "",          # CEO Telegram ID(lar)i — faqat botda egasi (6394467123) o'rnatadi
     "shop_name": "GO'SHT DO'KONI",
     "shop_address": "",
     "shop_phone": "",

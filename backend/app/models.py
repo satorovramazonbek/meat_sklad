@@ -43,7 +43,7 @@ class User(Synced, Base):
     username: Mapped[str] = mapped_column(String(50), unique=True)
     full_name: Mapped[str] = mapped_column(String(120), default="")
     password_hash: Mapped[str] = mapped_column(String(200))
-    role: Mapped[str] = mapped_column(String(10), default="seller")  # admin | manager | keeper (omborchi: kirim + xarajat) | seller
+    role: Mapped[str] = mapped_column(String(10), default="seller")  # admin | manager | seller  (keeper — eski, o'chirilgan)
     location: Mapped[str] = mapped_column(String(10), default="")      # "" = hammasi | shop | sklad
     telegram_id: Mapped[int | None] = mapped_column(BigInteger, unique=True, nullable=True)
     theme: Mapped[str] = mapped_column(String(20), default="light")
@@ -224,6 +224,7 @@ class Production(Synced, Base):
     total_cost: Mapped[int] = mapped_column(BigInteger, default=0)    # sarflangan xom ashyo qiymati
     unit_cost: Mapped[int] = mapped_column(BigInteger, default=0)     # 1 dona tannarxi
     price: Mapped[int] = mapped_column(BigInteger, default=0)         # o'sha paytdagi sotuv narxi (o'zgarmaydi)
+    out_location: Mapped[str] = mapped_column(String(10), default="")  # tayyor mahsulot qayerga (bo'sh — location bilan bir)
     location: Mapped[str] = mapped_column(String(10), default="shop")
     note: Mapped[str] = mapped_column(String(255), default="")
     status: Mapped[str] = mapped_column(String(10), default="done")    # done | void

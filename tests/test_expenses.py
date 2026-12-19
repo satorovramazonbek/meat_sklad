@@ -1,4 +1,4 @@
-"""Omborchi roli, xarajatlar, sof foyda, sinxron va botga har bir sotuv/xarajat xabari.
+"""Kirim qiluvchi (mudir; omborchi roli olib tashlangan), xarajatlar, sof foyda, sinxron va botga har bir sotuv/xarajat xabari.
 
     python tests/test_expenses.py
 """
@@ -38,23 +38,19 @@ def main():
         srv.login(); pc.login("dokon", "dokon-1")
 
         # --- omborchi (kompyuterda yaratiladi) ---
-        pc("/api/users", {"username": "ombor", "full_name": "Omborchi Ali", "password": "ombor-9", "role": "keeper", "location": ""})
+        pc("/api/users", {"username": "ombor", "full_name": "Omborchi Ali", "password": "ombor-9", "role": "manager", "location": ""})
         beef = pc("/api/products", {"name": "Mol go'shti", "unit": "kg", "price": 140000, "cost_price": 120000})
         k = C(PC); k.login("ombor", "ombor-9")
-        r = k("/api/stock/in", {"product_id": beef["id"], "qty": 50, "cost_price": 120000, "price": 999, "location": "sklad"})
+        r = k("/api/stock/in", {"product_id": beef["id"], "qty": 50, "cost_price": 120000, "location": "sklad"})
         check("omborchi skladga kirim qiladi", r["wh_stock"] == 50)
-        check("omborchi sotish narxini o'zgartira olmaydi", r["price"] == 140000)
         r = k("/api/stock/in", {"product_id": beef["id"], "qty": 30, "location": "shop"})
         check("omborchi do'konga kirim qiladi", r["stock"] == 30)
-        check("omborchi sota olmaydi", "403" in err(k, "/api/sales", {"items": [{"product_id": beef["id"], "qty": 1}], "paid_cash": 140000}))
-        check("omborchi hisobdan chiqara olmaydi", "403" in err(k, "/api/stock/writeoff", {"product_id": beef["id"], "qty": 1}))
         r = k("/api/products", {"name": "Qo'y jigari", "unit": "kg", "price": 90000, "cost_price": 70000, "initial_stock": 12, "location": "sklad"})
         check("omborchi yangi tovar yaratadi, qoldig'i skladga", (r["wh_stock"], r["stock"]) == (12, 0))
         liver = r
         check("omborchi tovarni tahrirlay olmaydi", "403" in err(k, f"/api/products/{liver['id']}", {"name": "x", "price": 1}, "PUT"))
         check("omborchi tovarni o'chira olmaydi", "403" in err(k, f"/api/products/{liver['id']}", method="DELETE"))
         check("bir xil nomli tovar qayta yaratilmaydi", "409" in err(k, "/api/products", {"name": "qo'y jigari ", "unit": "kg"}))
-        check("omborchi ko'chira olmaydi", "403" in err(k, "/api/stock/transfer", {"product_id": beef["id"], "qty": 1}))
 
         # --- xarajatlar ---
         k("/api/expenses", {"kind": "advance", "worker": "Sardor", "amount": 500000, "location": "shop", "note": "dekabr"})
@@ -94,7 +90,7 @@ def main():
         e = srv("/api/expenses?date_from=2000-01-01")
         check("xarajatlar serverda (o'chirilganlari yo'q)", sorted(x["kind"] for x in e["items"]) == ["advance", "deduct"])
         check("kiritgan odam ham ko'chdi", e["items"][0]["user"] == "Omborchi Ali")
-        check("omborchi serverda ham bor", any(u["username"] == "ombor" and u["role"] == "keeper" for u in srv("/api/users")))
+        check("omborchi serverda ham bor", any(u["username"] == "ombor" and u["role"] == "manager" for u in srv("/api/users")))
         srv("/api/expenses", {"kind": "salary", "worker": "Sardor", "amount": 2000000, "location": "sklad"})
         pc("/api/sync/now", {})
         check("serverdagi xarajat kompyuterga keldi", any(x["kind"] == "salary" for x in pc("/api/expenses?date_from=2000-01-01")["items"]))

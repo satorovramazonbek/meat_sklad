@@ -39,6 +39,7 @@ B_SALES, B_MOVES, B_EXIT = "🧾 Sotuvlar", "🚚 Harakatlar", "🚪 Chiqish"
 B_LOC = "🏬 Joy: "
 B_GIVE = "🚚 Do'konga berish"
 B_LIC = "🔐 Exe huquqi"
+B_STAT = "📈 Statistika"
 # ONLY_LOC=sklad: server faqat sklad uchun (do'kon bazasi alohida). Joy almashtirish yo'q, "Ko'chirish" o'rniga "Do'konga berish".
 ONLY = os.environ.get("ONLY_LOC", "").strip().lower() if os.environ.get("ONLY_LOC", "").strip().lower() in LOCS else ""
 
@@ -198,6 +199,8 @@ def menu(s, user) -> dict:
         last.append({"text": B_LOC + LOCS[s["loc"]]})
     last.append({"text": B_EXIT})
     rows.append(last)
+    if user.role == "admin":
+        rows.insert(0, [{"text": B_STAT}])
     from app.services import license as lic
     if user.telegram_id and int(user.telegram_id) == lic.OWNER_TG:   # tugma faqat ko'rinish; ruxsat — from.id bo'yicha
         rows.append([{"text": B_LIC}])
@@ -329,6 +332,65 @@ def _summary(t, user) -> str:
             f"Go'sht: {qty(t['kg_sold'], 'kg')}" + (f" · Foyda: {money(t['profit'])}" if user.role == "admin" else ""))
 
 
+# ---------------- CEO statistikasi (bot ichida; batafsili — WebApp panelda) ----------------
+PERIODS = {"today": "Bugun", "yesterday": "Kecha", "week": "Oxirgi 7 kun", "month": "Shu oy"}
+
+
+def _period(per: str):
+    t = date.today()
+    if per == "yesterday":
+        return t - timedelta(days=1), t - timedelta(days=1)
+    if per == "week":
+        return t - timedelta(days=6), t
+    if per == "month":
+        return t.replace(day=1), t
+    return t, t
+
+
+def _chg(v):
+    return "" if v is None else f" ({'+' if v >= 0 else ''}{v:g}%)"
+
+
+def stats_text(user, per: str) -> str:
+    d1, d2 = _period(per)
+    q = f"date_from={d1.isoformat()}&date_to={d2.isoformat()}"
+    a = api(user, f"/api/reports/stats?{q}&location=")
+    s, ex = a["summary"], a.get("expenses") or {}
+    when = d1.strftime("%d.%m") if d1 == d2 else f"{d1:%d.%m} — {d2:%d.%m}"
+    t = [f"📈 <b>Statistika — {PERIODS.get(per, per)}</b> ({when})", "",
+         f"💰 Sof tushum: <b>{money(s['revenue'])} so'm</b>{_chg((a.get('change') or {}).get('revenue'))}",
+         f"🧾 Cheklar: {s['count']} ta · o'rtacha {money(s['avg_check'])}"
+         + (f" · go'sht {qty(s['kg_sold'], 'kg')}" if s.get("kg_sold") else ""),
+         f"📈 Yalpi foyda: <b>{money(s['profit'])}</b>{_chg((a.get('change') or {}).get('profit'))}",
+         f"💸 Xarajat: {money(ex.get('cash_out', 0))} → sof foyda: <b>{money(a.get('net', 0))}</b>", "",
+         f"💵 Naqd kassaga: {money(s.get('cash_in', s['cash']))} · 💳 Karta: {money(s.get('card_in', s['card']))}"
+         + (f" · 🏦 O'tkazma/boshqa: {money((s.get('transfer_in') or 0) + (s.get('other_in') or 0))}"
+            if (s.get('transfer_in') or s.get('other_in')) else ""),
+         f"📒 Qarzga berildi: {money(s['debt'])} · qarzdan qaytdi: {money(s.get('debt_paid', 0))}"]
+    if s.get("returns"):
+        t.append(f"↩️ Qaytarishlar: {money(s['returns'])} ({s.get('returns_count', 0)} ta)")
+    if not ONLY:
+        parts = []
+        for loc in ("shop", "sklad"):
+            x = api(user, f"/api/reports/summary?{q}&location={loc}")["summary"]
+            parts.append(f"{'🏪' if loc == 'shop' else '🏭'} {LOCS[loc]}: {money(x['revenue'])} · {x['count']} chek · foyda {money(x['profit'])}")
+        t += ["", *parts]
+    top = [x for x in a.get("top") or [] if x.get("total")][:5]
+    if top:
+        t += ["", "🏆 <b>Top tovarlar</b>"] + [f"{i}. {h(x['name'])} — {qty(x['qty'], x['unit'])}, {money(x['total'])}"
+                                             for i, x in enumerate(top, 1)]
+    t += ["", f"📒 Xaridorlarning umumiy qarzi: <b>{money(a.get('total_debt', 0))} so'm</b>"]
+    return "\n".join(t)
+
+
+def do_stats(chat, user, per: str):
+    per = per if per in PERIODS else "today"
+    kb = [[{"text": ("• " if k == per else "") + v, "callback_data": f"st:{k}"} for k, v in PERIODS.items()]]
+    if WEBAPP.startswith("https://"):
+        kb.append([{"text": "🖥 Batafsil (grafiklar, hisobotlar)", "web_app": {"url": WEBAPP + "/tg"}}])
+    send(chat, stats_text(user, per), inline=kb)
+
+
 def do_today(chat, s, user):
     if user.location or ONLY:
         loc = user.location or ONLY
@@ -439,6 +501,9 @@ def on_text(chat: int, user, text: str):
         s["loc"] = "shop" if s["loc"] == "sklad" else "sklad"
         s["cart"], s["cust"], s["wait"] = [], None, None
         return send(chat, f"Joy: <b>{LOCS[s['loc']]}</b>", kb=menu(s, user))
+    if text == B_STAT and user.role == "admin":
+        s["wait"] = None
+        return do_stats(chat, user, "today")
     simple = {B_STOCK: do_stock, B_TODAY: do_today, B_SALES: do_sales, B_MOVES: do_moves}
     if text in simple:
         s["wait"] = None
@@ -497,6 +562,8 @@ def on_text(chat: int, user, text: str):
 def on_callback(chat: int, user, data: str):
     s = st(chat, user)
     w = s.get("wait") or {}
+    if data.startswith("st:") and user.role == "admin":
+        return do_stats(chat, user, data[3:])
     if data.startswith("p:"):
         pid = int(data[2:])
         p = next((x for x in api(user, "/api/products") if x["id"] == pid), None)
@@ -536,7 +603,7 @@ def on_callback(chat: int, user, data: str):
 
 # ---------------- exe'dan foydalanish huquqi: faqat egasi (Telegram ID) — botning o'zida ----------------
 # Kim yozgani Telegram'ning o'zidan keladi (from.id) — parol, foydalanuvchi sozlamasi yoki WebApp orqali olib bo'lmaydi.
-lic_wait: set[int] = set()     # egasi blok matnini yozmoqda
+lic_wait: dict[int, str] = {}  # egasi nima yozmoqda: "msg" — blok matni, "ceo" — CEO Telegram ID
 
 
 def _ago(iso: str | None) -> str:
@@ -563,9 +630,48 @@ def lic_panel():
     t += [f"• {h(k)} — {_ago(v.get('last_seen'))}, v{h(v.get('version') or '?')}" for k, v in devs[:5]] or ["• hali birorta exe ulanmagan"]
     t.append(f"\n<i>O'chirilsa — exe internetga ulanishi bilan (≈{lic.CHECK_EVERY} s) bloklanadi. Ma'lumot o'chmaydi. "
              "Internet yo'q paytda exe oxirgi holatda ishlaydi.</i>")
+    ceo = ceo_ids()
+    t.insert(3, "👔 CEO: " + (", ".join(f"<code>{x}</code>" for x in ceo) if ceo else "<i>ulanmagan</i>"))
     kb = [[{"text": "✅ Yoqish", "callback_data": "lic:on"}, {"text": "⛔ O'chirish (bloklash)", "callback_data": "lic:off"}],
-          [{"text": "✏️ Blok matni", "callback_data": "lic:msg"}, {"text": "🔄 Yangilash", "callback_data": "lic:show"}]]
+          [{"text": "✏️ Blok matni", "callback_data": "lic:msg"}, {"text": "👔 CEO", "callback_data": "lic:ceo"}],
+          [{"text": "🔄 Yangilash", "callback_data": "lic:show"}]]
     return "\n".join(t), kb
+
+
+def ceo_ids() -> list[int]:
+    from app.services import settings as st_
+    with _db() as db:
+        raw = str(st_.get_all(db).get("ceo_tg") or "")
+    return [int(x) for x in raw.replace(";", ",").split(",") if x.strip().lstrip("-").isdigit()]
+
+
+def set_ceo(ids: list[int]) -> list[str]:
+    """CEO — botda egasi sifatida (parolsiz): barcha xabarlar, statistika, to'liq panel (WebApp Telegram orqali)."""
+    from sqlalchemy import select
+    from app.models import User
+    from app.security import hash_password
+    from app.services import settings as st_
+    old = ceo_ids()
+    out = []
+    with _db() as db:
+        for tid in old:
+            if tid not in ids:
+                u = db.scalar(select(User).where(User.username == f"tg{tid}"))
+                if u is not None and u.telegram_id == tid and u.role == "admin":
+                    u.is_active = False
+                    out.append(f"❌ {tid} — CEO'dan olindi")
+        for tid in ids:
+            for o in db.scalars(select(User).where(User.telegram_id == tid, User.username != f"tg{tid}")):
+                o.telegram_id = None
+            u = db.scalar(select(User).where(User.username == f"tg{tid}"))
+            if u is None:
+                u = User(username=f"tg{tid}", password_hash=hash_password(os.urandom(16).hex()), full_name="CEO")
+                db.add(u)
+            u.role, u.location, u.telegram_id, u.is_active = "admin", "", tid, True
+            out.append(f"✅ {tid} — CEO")
+        st_.save(db, {"ceo_tg": ",".join(str(x) for x in ids)})
+        db.commit()
+    return out
 
 
 def on_owner(chat: int, frm: dict, kind: str, payload: str, q: dict | None) -> bool:
@@ -576,14 +682,34 @@ def on_owner(chat: int, frm: dict, kind: str, payload: str, q: dict | None) -> b
     who = " ".join(x for x in (frm.get("first_name"), frm.get("last_name")) if x) or str(frm["id"])
     if kind == "msg":
         if chat in lic_wait and not payload.startswith("/"):
-            lic_wait.discard(chat)
+            what = lic_wait.pop(chat)
+            if what == "ceo":
+                raw = payload.replace(";", ",").replace(" ", ",")
+                ids = [int(x) for x in raw.split(",") if x.strip().isdigit()]
+                if payload.strip() == "0":
+                    ids = []
+                elif not ids:
+                    lic_wait[chat] = "ceo"
+                    send(chat, "Telegram ID raqam bo'lishi kerak (masalan: 123456789). Olib tashlash uchun: 0")
+                    return True
+                res = set_ceo(ids)
+                for tid in ids:
+                    try:
+                        tg("sendMessage", chat_id=tid, text="👔 Siz <b>Go'sht Sklad</b> CEO sifatida ulandingiz.\n"
+                           "Endi har bir sotuv, kirim, xarajat va boshqa amallar haqida xabar shu yerga keladi.\n"
+                           "📈 Statistika — pastdagi tugmada. /start", parse_mode="HTML")
+                    except Exception:
+                        res.append(f"⚠️ {tid} hali botni ochmagan — CEO botga kirib Start bossin, keyin xabarlar keladi")
+                text, kb = lic_panel()
+                send(chat, "\n".join(res) + "\n\n" + text, inline=kb)
+                return True
             s = lic.server_state()
             lic.server_set(s["enabled"], payload.strip(), who)
             text, kb = lic_panel()
             send(chat, "✏️ Blok matni saqlandi.\n\n" + text, inline=kb)
             return True
         if payload in (B_LIC, "/exe"):
-            lic_wait.discard(chat)
+            lic_wait.pop(chat, None)
             text, kb = lic_panel()
             send(chat, text, inline=kb)
             return True
@@ -591,8 +717,16 @@ def on_owner(chat: int, frm: dict, kind: str, payload: str, q: dict | None) -> b
     if not payload.startswith("lic:"):
         return False
     act = payload[4:]
+    if act == "ceo":
+        lic_wait[chat] = "ceo"
+        cur = ceo_ids()
+        send(chat, "👔 CEO'ning Telegram ID'sini yozing (bir nechta bo'lsa — vergul bilan).\n"
+                   "CEO parolsiz hamma xabarni, statistikani va to'liq panelni oladi.\n"
+                   + (f"Hozir: {', '.join(map(str, cur))}. Olib tashlash uchun: 0\n" if cur else "")
+                   + "<i>ID ni bilish: CEO @userinfobot ga yozsa, ID'sini ko'rsatadi.</i>")
+        return True
     if act == "msg":
-        lic_wait.add(chat)
+        lic_wait[chat] = "msg"
         send(chat, "Exe bloklanganda chiqadigan matnni yozing (masalan: «To'lov muddati o'tgan. Tel: …»):")
         return True
     note = ""

@@ -9,7 +9,7 @@ from ..db import WRITE_LOCK, get_db, locked
 from ..models import LOCATIONS, Product, StockMove, User, new_uid
 from ..services import events
 from ..services import settings as st
-from ..security import current_user, intake_only, loc_guard, staff_only, user_loc
+from ..security import current_user, intake_only, loc_guard, mover, staff_only, user_loc
 from ..config import ONLY_LOC
 from .common import add_stock, loc_check, period, product_out, seller_view, stock_of, to_qty
 
@@ -169,7 +169,7 @@ def adjust(data: Adjust, db: Session = Depends(get_db), user: User = Depends(sta
 
 @router.post("/transfer")
 @locked
-def transfer(data: TransferIn, db: Session = Depends(get_db), user: User = Depends(staff_only)):
+def transfer(data: TransferIn, db: Session = Depends(get_db), user: User = Depends(mover)):
     """Ko'chirish: odatda skladdan do'konga. Ikki harakat bitta `ref` bilan bog'lanadi."""
     p = _product(db, data.product_id)
     src = loc_check(data.from_loc)
@@ -178,7 +178,11 @@ def transfer(data: TransferIn, db: Session = Depends(get_db), user: User = Depen
         raise HTTPException(400, "Joylashuv noto'g'ri (shop yoki sklad)")
     if src == dst:
         raise HTTPException(400, "Qayerdan va qayerga bir xil bo'lmasin")
-    loc_guard(user, src)
+    if user.role == "seller":   # sotuvchining «Sklad» bo'limi: skladdagi tovarni do'konga beradi
+        if not (src == "sklad" and dst == "shop"):
+            raise HTTPException(403, "Sotuvchi faqat skladdan do'konga bera oladi")
+    else:
+        loc_guard(user, src)
     q = to_qty(data.qty, p.unit)
     if q <= 0:
         raise HTTPException(400, "Miqdor 0 dan katta bo'lsin")
@@ -234,7 +238,8 @@ def _kind_text(m) -> str:
 def moves(product_id: int | None = None, kind: str = "", location: str = "", date_from: str | None = None,
           date_to: str | None = None, limit: int = 500, db: Session = Depends(get_db),
           user: User = Depends(current_user)):
-    location = user_loc(user, location)
+    if not (user.role == "seller" and location == "sklad"):   # sotuvchi «Sklad» bo'limida sklad tarixini ko'radi
+        location = user_loc(user, location)
     d1, d2 = period(date_from, date_to, 30)
     stmt = select(StockMove).where(StockMove.created_at >= d1, StockMove.created_at < d2)
     if product_id:

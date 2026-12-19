@@ -9,9 +9,10 @@ export const stk = (p, loc = state.loc) => Number(loc === "sklad" ? p.wh_stock |
 export function setLoc(l) { state.loc = l; localStorage.setItem("loc", l); }
 // Do'kon kompyuteri (exe, local rejim): faqat do'kon — sklad WebApp/botdan boshqariladi.
 // Sozlamalar → Ko'rinish da qayta yoqish mumkin (shu kompyuter uchun).
-// Omborchi uchun har doim ikkala joy: tovar do'konga ham, skladga ham keladi.
-// Egasi va omborchi exe'da ham ikkala joyni ko'radi (tovar skladga ham keladi); sotuvchi/mudir — faqat do'kon.
-export const shopOnly = () => state.mode === "local" && !(state.user && ["keeper", "admin"].includes(state.user.role)) && localStorage.getItem("showSklad") !== "1";
+// Administrator exe'da ham ikkala joyni ko'radi (kirim skladga ham, do'konga ham).
+// Sotuvchi hamma joyda do'konda sotadi; sklad bilan ishi — alohida «Sklad» bo'limida (do'konga berish, tayyorlash).
+export const shopOnly = () => (state.user && state.user.role === "seller")
+  || (state.mode === "local" && !(state.user && state.user.role === "admin") && localStorage.getItem("showSklad") !== "1");
 // Bitta joy bilan ishlash: do'kon exe'si -> "shop"; sklad serveri (ONLY_LOC=sklad, do'kon bazasi alohida) -> "sklad"; aks holda "".
 export const oneLoc = () => state.onlyLoc || (shopOnly() ? "shop" : "");
 // Sklad serveri: skladdan do'konga mol "beriladi" — faqat sklad qoldig'idan ayiriladi (do'kon bazasi alohida).
@@ -139,10 +140,11 @@ export const isAdmin = () => state.user && state.user.role === "admin";
 export const canEdit = () => isAdmin() && !state.readOnly;
 // Kirim, chiqim, ko'chirish: administrator yoki mudir
 export const canStock = () => state.user && ["admin", "manager"].includes(state.user.role) && !state.readOnly;
-export const ROLES = { admin: "Egasi / administrator", manager: "Mudir (kirim, ko'chirish)", keeper: "Omborchi (kirim va xarajat)", seller: "Sotuvchi" };
+export const ROLES = { admin: "Administrator (kirim, xarajat, hammasi)", manager: "Mudir (kirim, ko'chirish)", seller: "Sotuvchi (do'kon + sklad: berish)" };
 // Omborchi: faqat tovar kirimi (do'kon yoki sklad) va xarajatlar
 export const isKeeper = () => state.user && state.user.role === "keeper";
-export const canIntake = () => state.user && ["admin", "manager", "keeper"].includes(state.user.role) && !state.readOnly;
+export const canIntake = () => state.user && ["admin", "manager"].includes(state.user.role) && !state.readOnly;
+export const isSeller = () => state.user && state.user.role === "seller";
 
 // Pul maydoni: yozayotganda bo'sh joy bilan guruhlash
 export function moneyInput(input) {

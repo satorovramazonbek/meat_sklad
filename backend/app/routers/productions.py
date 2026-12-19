@@ -17,10 +17,10 @@ from sqlalchemy.orm import Session
 from ..config import APP_MODE
 from ..db import WRITE_LOCK, get_db
 from ..models import LOCATIONS, Product, Production, Sale, SaleItem, StockMove, User, new_uid
-from ..security import admin_only, current_user, intake_only, loc_guard, user_loc
+from ..security import admin_only, current_user, intake_only, loc_guard, producer, user_loc
 from ..services import events
 from ..services import settings as st
-from .common import add_stock, loc_check, period, product_out, stock_of, to_qty
+from .common import add_stock, loc_check, period, product_out, seller_view, stock_of, to_qty
 
 router = APIRouter(prefix="/api/productions", tags=["productions"])
 
@@ -35,6 +35,7 @@ class ProductionIn(BaseModel):
     output_qty: float
     inputs: list[InputIn]
     location: str = "shop"
+    out_location: str = ""          # tayyor mahsulot qayerga (masalan: xom ashyo skladdan, kotlet do'konga)
     note: str = ""
     unit_cost: int | None = None    # 1 dona tannarxi qo'lda (bo'sh — xom ashyodan hisoblanadi)
 
@@ -80,7 +81,9 @@ def production_out(db: Session, pr: Production, full: bool = False) -> dict:
 def create_production(db: Session, user: User, data: ProductionIn) -> Production:
     """Yagona yo'l: /api/productions va eski /api/stock/produce shu yerga keladi. Chaqiruvchi WRITE_LOCK ichida."""
     loc = loc_check(data.location)
-    loc_guard(user, loc)
+    oloc = loc_check(data.out_location) if data.out_location else loc
+    if user.role != "seller":       # sotuvchi skladdan ham beradi («Sklad» bo'limi)
+        loc_guard(user, loc)
     out = db.get(Product, data.output_id)
     if not out or not out.is_active:
         raise HTTPException(404, "Yarim tayyor mahsulot topilmadi yoki faol emas")
@@ -120,7 +123,8 @@ def create_production(db: Session, user: User, data: ProductionIn) -> Production
             raise HTTPException(400, "Tannarx manfiy bo'lmasin")
         unit_cost = int(data.unit_cost)
     pr = Production(uid=new_uid(), output_id=out.id, output_name=out.name, output_qty=oq, total_cost=int(total),
-                    unit_cost=unit_cost, price=out.price, location=loc, note=data.note.strip()[:255],
+                    unit_cost=unit_cost, price=out.price, location=loc, out_location=oloc if oloc != loc else "",
+                    note=data.note.strip()[:255],
                     user_id=user.id)
     db.add(pr)
     db.flush()
@@ -132,15 +136,16 @@ def create_production(db: Session, user: User, data: ProductionIn) -> Production
                          location=loc, note=f"{out.name} uchun olindi (№ {pr.no})" + (f" · {note}" if note else "")))
     old = max(Decimal(out.stock) + Decimal(out.wh_stock or 0), Decimal(0))
     out.cost_price = int(((old * out.cost_price) + oq * unit_cost) / (old + oq))   # o'rtacha tannarx; sotuv narxi o'zgarmaydi
-    add_stock(out, loc, oq)
+    add_stock(out, oloc, oq)
     src = ", ".join(f"{p.name} {float(q):g} {_unit(p)}" for p, q in used)
     db.add(StockMove(product_id=out.id, kind="produce", qty=oq, cost_price=unit_cost, ref=pr.uid, user_id=user.id,
-                     location=loc, note=f"Tayyorlandi (№ {pr.no}): {src}" + (f" · {note}" if note else "")))
+                     location=oloc, note=f"Tayyorlandi (№ {pr.no}): {src}" + (f" · {LOCATIONS[loc]}dan olindi" if oloc != loc else "")
+                     + (f" · {note}" if note else "")))
     events.emit(db, "production.created", ref=pr.uid, location=loc, user=user, amount=int(total),
                 title=f"Tayyorlandi № {pr.no}: {out.name} +{float(oq):g} {_unit(out)}",
-                data={"production_uid": pr.uid, "no": pr.no, "output": {"product_id": out.id, "name": out.name,
-                                                                        "quantity": float(oq), "unit": out.unit,
-                                                                        "stock_after": float(stock_of(out, loc))},
+                data={"production_uid": pr.uid, "no": pr.no, "from": loc, "to": oloc,
+                      "output": {"product_id": out.id, "name": out.name, "quantity": float(oq), "unit": out.unit,
+                                 "stock_after": float(stock_of(out, oloc))},
                       "inputs": [{"product_id": p.id, "name": p.name, "quantity": float(q), "unit": p.unit,
                                   "cost_price": p.cost_price, "stock_after": float(stock_of(p, loc))} for p, q in used],
                       "total_cost": int(total), "unit_cost": unit_cost, "price": out.price, "note": note})
@@ -150,10 +155,10 @@ def create_production(db: Session, user: User, data: ProductionIn) -> Production
 
 
 @router.post("")
-def add_production(data: ProductionIn, db: Session = Depends(get_db), user: User = Depends(intake_only)):
+def add_production(data: ProductionIn, db: Session = Depends(get_db), user: User = Depends(producer)):
     with WRITE_LOCK:
         pr = create_production(db, user, data)
-        return {**production_out(db, pr, full=True), "product": product_out(db.get(Product, pr.output_id))}
+        return seller_view(user, {**production_out(db, pr, full=True), "product": product_out(db.get(Product, pr.output_id))})
 
 
 @router.get("")
@@ -218,13 +223,13 @@ def report(date_from: str | None = None, date_to: str | None = None, location: s
 
 
 @router.get("/{pid}")
-def get_production(pid: int, db: Session = Depends(get_db), user: User = Depends(intake_only)):
+def get_production(pid: int, db: Session = Depends(get_db), user: User = Depends(producer)):
     pr = db.get(Production, pid)
     if not pr:
         raise HTTPException(404, "Operatsiya topilmadi")
-    if user.location and pr.location != user.location:
+    if user.location and user.role != "seller" and pr.location != user.location:
         raise HTTPException(403, "Bu operatsiya boshqa joyga tegishli")
-    return production_out(db, pr, full=True)
+    return seller_view(user, production_out(db, pr, full=True))
 
 
 @router.post("/{pid}/void")
@@ -240,21 +245,22 @@ def void_production(pid: int, data: VoidIn, db: Session = Depends(get_db), user:
         if not data.reason.strip():
             raise HTTPException(400, "Bekor qilish sababini yozing")
         loc = pr.location or "shop"
+        oloc = pr.out_location or loc
         out = db.get(Product, pr.output_id) if pr.output_id else None
         if out is None:
             raise HTTPException(400, "Tayyor mahsulot o'chirib yuborilgan — bekor qilib bo'lmaydi")
-        if stock_of(out, loc) < pr.output_qty:
-            raise HTTPException(400, f"{out.name}: {float(pr.output_qty):g} dona tayyorlangan, hozir {LOCATIONS[loc]}da "
-                                     f"{float(stock_of(out, loc)):g} dona qolgan (qolgani sotilgan). Bekor qilib bo'lmaydi")
+        if stock_of(out, oloc) < pr.output_qty:
+            raise HTTPException(400, f"{out.name}: {float(pr.output_qty):g} dona tayyorlangan, hozir {LOCATIONS[oloc]}da "
+                                     f"{float(stock_of(out, oloc)):g} dona qolgan (qolgani sotilgan). Bekor qilib bo'lmaydi")
         reason = data.reason.strip()[:200]
         # tayyor mahsulot: qoldiq va o'rtacha tannarx ortga
         total = max(Decimal(out.stock) + Decimal(out.wh_stock or 0), Decimal(0))
         rest = total - pr.output_qty
         if rest > 0:
             out.cost_price = max(int((total * out.cost_price - pr.output_qty * pr.unit_cost) / rest), 0)
-        add_stock(out, loc, -pr.output_qty)
+        add_stock(out, oloc, -pr.output_qty)
         db.add(StockMove(product_id=out.id, kind="produce_void", qty=-pr.output_qty, cost_price=pr.unit_cost, ref=pr.uid,
-                         user_id=user.id, location=loc, note=f"Tayyorlash № {pr.no} bekor qilindi: {reason}"))
+                         user_id=user.id, location=oloc, note=f"Tayyorlash № {pr.no} bekor qilindi: {reason}"))
         for m in _inputs(db, pr):
             p = db.get(Product, m.product_id)
             if not p:

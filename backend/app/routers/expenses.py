@@ -38,7 +38,7 @@ def expense_out(e: Expense) -> dict:
 
 
 def _can_see(user: User):
-    if user.role not in ("admin", "manager", "keeper"):
+    if user.role not in ("admin", "manager"):
         raise HTTPException(403, "Xarajatlar sotuvchi uchun yopiq")
 
 

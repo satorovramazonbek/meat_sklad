@@ -23,6 +23,7 @@ def get_settings(db: Session = Depends(get_db), _=Depends(current_user)):
 
 @router.put("/settings")
 def put_settings(data: dict, db: Session = Depends(get_db), _=Depends(admin_only)):
+    data.pop("ceo_tg", None)   # CEO faqat botda (egasi) o'rnatiladi
     if "weight_prefix" in data:
         p = str(data["weight_prefix"]).strip()
         if not (len(p) == 2 and p.isdigit() and p[0] == "2"):

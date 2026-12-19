@@ -39,7 +39,7 @@ def main():
         srv, pc = C(SRV), C(PC)
         srv("/api/setup", {"username": "admin", "password": "admin", "setup_key": KEY}); srv.login()
         pc("/api/setup", {"username": "egasi", "password": "egasi-1"}); pc.login("egasi", "egasi-1")
-        pc("/api/users", {"username": "ombor", "full_name": "Omborchi", "password": "ombor-1", "role": "keeper"})
+        pc("/api/users", {"username": "ombor", "full_name": "Omborchi", "password": "ombor-1", "role": "manager"})
         pc("/api/users", {"username": "sot", "full_name": "Sotuvchi", "password": "sot-1234", "role": "seller", "location": "shop"})
         k, s = C(PC), C(PC)
         k.login("ombor", "ombor-1"); s.login("sot", "sot-1234")
@@ -57,7 +57,7 @@ def main():
               {"output_id": beef["id"], "output_qty": 1, "inputs": [{"product_id": kat["id"], "qty": 1}]}))
         r = k("/api/productions", {"output_id": kat["id"], "output_qty": 20, "location": "shop",
                                    "inputs": [{"product_id": beef["id"], "qty": 2}]})
-        check("omborchi tasdiqladi: № va 1 dona tannarxi 10 000", r["unit_cost"] == 10000 and r["total_cost"] == 200000 and r["no"])
+        check("mudir tasdiqladi: № va 1 dona tannarxi 10 000", r["unit_cost"] == 10000 and r["total_cost"] == 200000 and r["no"])
         check("sotuv narxi o'zgarmadi (15 000)", r["product"]["price"] == 15000 and r["price"] == 15000)
         check("mol go'shti 48 kg", prod(pc, beef["id"])["stock"] == 48)
         check("kotlet 20 dona", prod(pc, kat["id"])["stock"] == 20)
@@ -81,7 +81,7 @@ def main():
         rep = pc("/api/productions/report?location=shop")["items"][0]
         check("hisobot: tayyorlandi 20, sotildi 5, tushum 75 000, foyda 25 000, qoldiq 15",
               (rep["made_qty"], rep["sold_qty"], rep["revenue"], rep["profit"], rep["stock"], rep["avg_unit_cost"]) == (20, 5, 75000, 25000, 15, 10000), rep)
-        check("omborchi hisobotda foydani ko'rmaydi", "profit" not in k("/api/productions/report")["items"][0])
+        check("mudir hisobotda foydani ko'rmaydi", "profit" not in k("/api/productions/report")["items"][0])
 
         print("— Xom ashyo yetishmasligi")
         e = err(pc, "/api/productions", {"output_id": kat["id"], "output_qty": 10, "inputs": [{"product_id": beef["id"], "qty": 60}]})
@@ -103,7 +103,7 @@ def main():
               "inputs": [{"product_id": beef["id"], "qty": 1}, {"product_id": beef["id"], "qty": 1}]}))
 
         print("— Bekor qilish")
-        check("omborchi bekor qila olmaydi", "403" in err(k, f"/api/productions/{p2}/void", {"reason": "xato"}))
+        check("mudir bekor qila olmaydi", "403" in err(k, f"/api/productions/{p2}/void", {"reason": "xato"}))
         check("sababsiz bekor qilinmaydi", "sabab" in err(pc, f"/api/productions/{p2}/void", {"reason": ""}))
         v = pc(f"/api/productions/{p2}/void", {"reason": "miqdor xato yozildi"})
         check("bekor qilindi, kim va sabab saqlandi", v["status"] == "void" and v["void_user"] and v["void_reason"] == "miqdor xato yozildi")

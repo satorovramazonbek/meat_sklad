@@ -191,8 +191,8 @@ def users(db: Session = Depends(get_db), _=Depends(admin_only)):
 
 
 def _apply(u: User, data: UserIn, db: Session):
-    if data.role not in ("admin", "manager", "keeper", "seller"):
-        raise HTTPException(400, "Rol noto'g'ri")
+    if data.role not in ("admin", "manager", "seller"):
+        raise HTTPException(400, "Rol noto'g'ri (omborchi/kirim roli endi yo'q: kirimni administrator qiladi)")
     if data.location not in ("", "shop", "sklad"):
         raise HTTPException(400, "Joy noto'g'ri")
     name = data.username.strip().lower()
