@@ -309,21 +309,48 @@ def ask_customer(chat, s, user, debt=False):
 
 
 # ---------------- amallar ----------------
+STOCK_KB = [[{"text": "🏭 Sklad qoldig'i", "callback_data": "stk:sklad"}, {"text": "🏪 Do'kon qoldig'i", "callback_data": "stk:shop"}],
+            [{"text": "📦 Ikkalasi (sklad / do'kon)", "callback_data": "stk:both"}]]
+
+
 def do_stock(chat, s, user):
+    if not user.location and not ONLY:   # ikkala joyni ko'ra oladigan (CEO, administrator): avval qaysi joy — so'raladi
+        return send(chat, "📦 Qaysi qoldiqni ko'rsatay?", inline=STOCK_KB)
+    show_stock(chat, user, s["loc"])
+
+
+def show_stock(chat, user, loc: str):
     prods = api(user, "/api/products")
-    both = not user.location and not ONLY
-    lines = ["<b>Qoldiq</b> " + ("(sklad / do'kon)" if both else f"— {LOCS[s['loc']]}")]
-    for p in prods:
-        w, sh = float(p["wh_stock"]), float(p["stock"])
-        if both and (w or sh):
-            lines.append(f"• {h(p['name'])}: <b>{qty(w, p['unit'])}</b> / {qty(sh, p['unit'])}")
-        elif not both and stock_of(p, s["loc"]):
-            lines.append(f"• {h(p['name'])}: <b>{qty(stock_of(p, s['loc']), p['unit'])}</b>")
+    if loc == "both":
+        lines = ["📦 <b>Qoldiq — sklad / do'kon</b>"]
+        for p in prods:
+            w, sh = float(p["wh_stock"]), float(p["stock"])
+            if w or sh:
+                lines.append(f"• {h(p['name'])}: <b>{qty(w, p['unit'])}</b> / {qty(sh, p['unit'])}")
+    else:
+        lines = [f"{'🏭' if loc == 'sklad' else '🏪'} <b>{LOCS[loc]} qoldig'i</b>"]
+        kg = value = n = 0
+        for p in prods:
+            q = float(stock_of(p, loc))
+            if not q:
+                continue
+            n += 1
+            kg += q if p["unit"] == "kg" else 0
+            value += q * (p.get("cost_price") or 0)
+            low = " ⚠️" if loc == "shop" and p.get("low") else ""
+            lines.append(f"• {h(p['name'])}: <b>{qty(q, p['unit'])}</b>{low}")
+        if n:
+            lines.append(f"\nJami: {n} xil tovar" + (f" · go'sht {qty(kg, 'kg')}" if kg else "")
+                         + (f" · qiymati (tannarxda) <b>{money(int(value))}</b>" if user.role == "admin" and value else ""))
     if len(lines) == 1:
         lines.append("Hech narsa yo'q")
     text = "\n".join(lines)
-    for i in range(0, len(text), 3900):
-        send(chat, text[i:i + 3900])
+    chunks = [text[i:i + 3900] for i in range(0, len(text), 3900)]
+    for i, c in enumerate(chunks):
+        if i == len(chunks) - 1 and not user.location and not ONLY:
+            send(chat, c, inline=STOCK_KB)
+        else:
+            send(chat, c)
 
 
 def _summary(t, user) -> str:
@@ -564,6 +591,11 @@ def on_callback(chat: int, user, data: str):
     w = s.get("wait") or {}
     if data.startswith("st:") and user.role == "admin":
         return do_stats(chat, user, data[3:])
+    if data.startswith("stk:"):
+        loc = data[4:]
+        if user.location or ONLY or loc not in ("sklad", "shop", "both"):
+            loc = user.location or ONLY or "shop"
+        return show_stock(chat, user, loc)
     if data.startswith("p:"):
         pid = int(data[2:])
         p = next((x for x in api(user, "/api/products") if x["id"] == pid), None)

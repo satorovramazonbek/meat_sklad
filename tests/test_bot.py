@@ -165,7 +165,9 @@ def main():
         say(111, bot.B_LOC + "Sklad")
         check("joy almashdi: Do'kon", "Do'kon" in last()["text"])
         say(111, bot.B_STOCK)
-        check("qoldiq ro'yxati", "Qoldiq" in sent[0][1]["text"])
+        check("qoldiq: avval sklad yoki do'kon so'raladi", "Qaysi qoldiqni" in sent[0][1]["text"])
+        tap(111, "stk:sklad")
+        check("qoldiq ro'yxati (sklad)", "Sklad qoldig'i" in last()["text"])
         print("OK: bot to'g'ri ishlaydi")
     finally:
         srv_p.terminate(); srv_p.wait(10)
