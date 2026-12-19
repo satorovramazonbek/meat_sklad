@@ -159,6 +159,8 @@ def pull(request: Request, since: int = 0, db: Session = Depends(get_db)):
         out["tg_token"] = TELEGRAM_BOT_TOKEN
     from ..services import license as lic
     out["license"] = lic.public(lic.server_state())   # exe'dan foydalanish huquqi
+    from ..services import notify
+    out["tg_chats"] = notify.chats(db)                  # Telegram xabarlari kimga (server — asosiy manba)
     data = json.dumps(out, ensure_ascii=False).encode()
     replica.mark_seen(db)
     if "gzip" in request.headers.get("Accept-Encoding", "") and len(data) > 1024:
@@ -171,11 +173,13 @@ class EnrollIn(BaseModel):
 
 
 @router.get("/license")
-def license_for_pc(request: Request):
-    """Kompyuter har daqiqada so'raydi: dasturdan foydalanishga ruxsat bormi."""
+def license_for_pc(request: Request, db: Session = Depends(get_db)):
+    """Kompyuter har 30 soniyada so'raydi: dasturdan foydalanishga ruxsat bormi va Telegram xabarlari kimga
+    (egasi botga kirsa yoki WebApp'da ID qo'shilsa — exe darhol bilsin, sinxronni kutmasin)."""
     _server(request)
     from ..services import license as lic
-    return lic.public(lic.server_state())
+    from ..services import notify
+    return {**lic.public(lic.server_state()), "chats": notify.chats(db)}
 
 
 @router.post("/enroll")

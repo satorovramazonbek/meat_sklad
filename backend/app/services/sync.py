@@ -89,6 +89,18 @@ def _save(c: dict):
     tmp.replace(CONF)
 
 
+def set_chats(chats) -> None:
+    """Serverdan kelgan Telegram qabul qiluvchilar ro'yxati (ruxsat tekshiruvi bilan har 30 soniyada)."""
+    if not isinstance(chats, list):
+        return
+    with _lock:
+        c = load()
+        new = [int(x) for x in chats]
+        if c.get("tg_chats") != new:
+            c["tg_chats"] = new
+            _save(c)
+
+
 def update(url=None, key=None, interval_minutes=None) -> dict:
     with _lock:
         c = load()
@@ -193,6 +205,8 @@ def sync_now() -> dict:
             if "license" in got:
                 from . import license as lic
                 lic.apply_remote(got["license"])
+            if isinstance(got.get("tg_chats"), list):
+                c["tg_chats"] = [int(x) for x in got["tg_chats"]]
             if got.get("tg_token") and got["tg_token"] != c.get("tg_token"):
                 c["tg_token"] = got["tg_token"]   # Telegram xabarlarini kompyuter o'zi yuboradi (notify.py)
             c["last_ok"], c["last_error"] = c["last_attempt"], ""

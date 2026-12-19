@@ -114,7 +114,9 @@ def check_now() -> dict:
     if not c.get("url") or not c.get("key"):
         return {**local_state(), "online": False, "error": "server bilan ulanmagan"}
     try:
-        apply_remote(sync._request(c, "GET", "/api/sync/license"))
+        r = sync._request(c, "GET", "/api/sync/license")
+        apply_remote(r)
+        sync.set_chats(r.get("chats"))
         return {**local_state(), "online": True, "error": ""}
     except Exception as e:
         return {**local_state(), "online": False, "error": str(e)[:200]}

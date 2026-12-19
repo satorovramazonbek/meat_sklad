@@ -17,6 +17,8 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta
 
+from ..config import APP_MODE
+
 LOCS = {"sklad": "Sklad", "shop": "Do'kon"}
 TG_API = os.environ.get("TELEGRAM_API", "https://api.telegram.org").rstrip("/")   # testlar uchun almashtiriladi
 FEED_BATCH = 12   # bir martada shundan ko'p sotuv bo'lsa (internet yo'q edi) — bitta umumiy xabar
@@ -86,6 +88,11 @@ def chats(db) -> list[int]:
     from sqlalchemy import select
     from ..models import User
     from . import settings as stt
+    if APP_MODE == "local":   # kompyuter: ro'yxatni server beradi (har 30 soniyada) — yangi CEO darrov qo'shiladi
+        from . import sync as sync_service
+        srv = sync_service.load().get("tg_chats")
+        if isinstance(srv, list):
+            return [int(x) for x in srv]
     cfg = stt.get_all(db)
     if cfg.get("bot_notify_sales") is False:
         return []
