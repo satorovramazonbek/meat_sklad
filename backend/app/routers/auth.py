@@ -149,8 +149,7 @@ def telegram_login(data: TgIn, db: Session = Depends(get_db)):
 
 @router.get("/auth/me")
 def me(user: User = Depends(current_user)):
-    from ..services import license as lic
-    return {**user_out(user), "license_owner": APP_MODE == "server" and lic.is_owner(user)}
+    return user_out(user)
 
 
 class ThemeIn(BaseModel):

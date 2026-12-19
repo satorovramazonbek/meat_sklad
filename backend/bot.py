@@ -38,6 +38,7 @@ B_STOCK, B_SELL, B_IN, B_MOVE, B_TODAY = "📦 Qoldiq", "🛒 Sotish", "📥 Kir
 B_SALES, B_MOVES, B_EXIT = "🧾 Sotuvlar", "🚚 Harakatlar", "🚪 Chiqish"
 B_LOC = "🏬 Joy: "
 B_GIVE = "🚚 Do'konga berish"
+B_LIC = "🔐 Exe huquqi"
 # ONLY_LOC=sklad: server faqat sklad uchun (do'kon bazasi alohida). Joy almashtirish yo'q, "Ko'chirish" o'rniga "Do'konga berish".
 ONLY = os.environ.get("ONLY_LOC", "").strip().lower() if os.environ.get("ONLY_LOC", "").strip().lower() in LOCS else ""
 
@@ -197,6 +198,9 @@ def menu(s, user) -> dict:
         last.append({"text": B_LOC + LOCS[s["loc"]]})
     last.append({"text": B_EXIT})
     rows.append(last)
+    from app.services import license as lic
+    if user.telegram_id and int(user.telegram_id) == lic.OWNER_TG:   # tugma faqat ko'rinish; ruxsat — from.id bo'yicha
+        rows.append([{"text": B_LIC}])
     if WEBAPP.startswith("https://"):
         rows.append([{"text": "🖥 To'liq panel", "web_app": {"url": WEBAPP + "/tg"}}])
     return {"keyboard": rows, "resize_keyboard": True, "is_persistent": True}
@@ -530,7 +534,84 @@ def on_callback(chat: int, user, data: str):
         return show_cart(chat, s)
 
 
+# ---------------- exe'dan foydalanish huquqi: faqat egasi (Telegram ID) — botning o'zida ----------------
+# Kim yozgani Telegram'ning o'zidan keladi (from.id) — parol, foydalanuvchi sozlamasi yoki WebApp orqali olib bo'lmaydi.
+lic_wait: set[int] = set()     # egasi blok matnini yozmoqda
+
+
+def _ago(iso: str | None) -> str:
+    if not iso:
+        return "—"
+    from datetime import datetime
+    try:
+        m = int((datetime.now() - datetime.fromisoformat(iso)).total_seconds() // 60)
+    except ValueError:
+        return iso
+    return "hozir" if m < 1 else f"{m} daqiqa oldin" if m < 60 else f"{m // 60} soat oldin" if m < 1440 else f"{m // 1440} kun oldin"
+
+
+def lic_panel():
+    from app.services import license as lic
+    s = lic.server_state()
+    t = ["🔐 <b>Do'kon dasturi (exe)</b>",
+         "Holat: " + ("✅ <b>Ishlayapti</b>" if s["enabled"] else "⛔ <b>Bloklangan</b>"),
+         f"Blok matni: <i>{h(s['message'] or lic.DEFAULT_MSG)}</i>"]
+    if s["changed_at"]:
+        t.append(f"Oxirgi o'zgarish: {hm(s['changed_at'])} ({_ago(s['changed_at'])})")
+    devs = sorted(lic.devices().items(), key=lambda x: x[1].get("last_seen", ""), reverse=True)
+    t.append("\n💻 <b>Kompyuterlar</b>")
+    t += [f"• {h(k)} — {_ago(v.get('last_seen'))}, v{h(v.get('version') or '?')}" for k, v in devs[:5]] or ["• hali birorta exe ulanmagan"]
+    t.append(f"\n<i>O'chirilsa — exe internetga ulanishi bilan (≈{lic.CHECK_EVERY} s) bloklanadi. Ma'lumot o'chmaydi. "
+             "Internet yo'q paytda exe oxirgi holatda ishlaydi.</i>")
+    kb = [[{"text": "✅ Yoqish", "callback_data": "lic:on"}, {"text": "⛔ O'chirish (bloklash)", "callback_data": "lic:off"}],
+          [{"text": "✏️ Blok matni", "callback_data": "lic:msg"}, {"text": "🔄 Yangilash", "callback_data": "lic:show"}]]
+    return "\n".join(t), kb
+
+
+def on_owner(chat: int, frm: dict, kind: str, payload: str, q: dict | None) -> bool:
+    """Egasining huquq buyruqlari. True — xabar shu yerda ko'rib chiqildi."""
+    from app.services import license as lic
+    if frm.get("id") != lic.OWNER_TG:
+        return False
+    who = " ".join(x for x in (frm.get("first_name"), frm.get("last_name")) if x) or str(frm["id"])
+    if kind == "msg":
+        if chat in lic_wait and not payload.startswith("/"):
+            lic_wait.discard(chat)
+            s = lic.server_state()
+            lic.server_set(s["enabled"], payload.strip(), who)
+            text, kb = lic_panel()
+            send(chat, "✏️ Blok matni saqlandi.\n\n" + text, inline=kb)
+            return True
+        if payload in (B_LIC, "/exe"):
+            lic_wait.discard(chat)
+            text, kb = lic_panel()
+            send(chat, text, inline=kb)
+            return True
+        return False
+    if not payload.startswith("lic:"):
+        return False
+    act = payload[4:]
+    if act == "msg":
+        lic_wait.add(chat)
+        send(chat, "Exe bloklanganda chiqadigan matnni yozing (masalan: «To'lov muddati o'tgan. Tel: …»):")
+        return True
+    note = ""
+    if act in ("on", "off"):
+        s = lic.server_state()
+        lic.server_set(act == "on", s["message"], who)
+        note = "✅ Exe yoqildi — bloklangan bo'lsa, o'zi ochiladi.\n\n" if act == "on" else \
+            "⛔ Exe bloklandi — internetga ulanishi bilan ishlamay qoladi.\n\n"
+    text, kb = lic_panel()
+    try:
+        tg("editMessageText", chat_id=chat, message_id=q["message"]["message_id"], text=(note + text)[:4000],
+           parse_mode="HTML", reply_markup={"inline_keyboard": kb})
+    except Exception:
+        send(chat, note + text, inline=kb)
+    return True
+
+
 def handle(upd: dict):
+    q = None
     if "callback_query" in upd:
         q = upd["callback_query"]
         try:
@@ -543,6 +624,8 @@ def handle(upd: dict):
         if "text" not in msg:
             return
         chat, frm, kind, payload, mid = msg["chat"]["id"], msg["from"], "msg", msg["text"], msg.get("message_id")
+    if on_owner(chat, frm, kind, payload, q):
+        return
     user = user_for(frm["id"])
     if not user:
         return on_guest(chat, frm, kind, payload, mid)

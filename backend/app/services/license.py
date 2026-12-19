@@ -22,10 +22,6 @@ _cache: dict | None = None
 _last_check = {"at": 0.0}
 
 
-def is_owner(user) -> bool:
-    return bool(user and user.telegram_id and int(user.telegram_id) == OWNER_TG)
-
-
 # ---------------- server ----------------
 def _path():
     return DATA_DIR / "license.json"
@@ -48,6 +44,13 @@ def server_set(enabled: bool, message: str, by: str) -> dict:
         tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
         tmp.replace(_path())
     return server_state()
+
+
+def devices() -> dict:
+    try:
+        return json.loads((DATA_DIR / "devices.json").read_text(encoding="utf-8"))
+    except Exception:
+        return {}
 
 
 def public(st: dict) -> dict:
