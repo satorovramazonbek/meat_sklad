@@ -33,6 +33,11 @@ export async function api(path, { method = "GET", body, raw = false } = {}) {
     throw new Error("Server bilan aloqa yo'q. Internetni tekshiring.");
   }
   setOnline(true);
+  if (res.status === 423) {   // exe'dan foydalanish huquqi o'chirilgan (WebApp'dan)
+    const d = await res.json().catch(() => ({}));
+    showLocked(d.detail);
+    throw new Error(d.detail || "Dastur bloklangan");
+  }
   // eski/yaroqsiz token (masalan, server qayta o'rnatilgan) — «aloqa yo'q» emas, parol oynasiga qaytaramiz
   if (res.status === 401 && (!path.startsWith("/api/auth/") || path === "/api/auth/me")) {
     logout();
@@ -50,6 +55,43 @@ export async function api(path, { method = "GET", body, raw = false } = {}) {
   }
   return data;
 }
+
+// ---- foydalanish huquqi o'chirilgan: butun oynani yopadi; server ruxsat bersa o'zi ochiladi ----
+let lockTimer = null;
+export function showLocked(message) {
+  let el = document.getElementById("lockscreen");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "lockscreen";
+    el.style.cssText = "position:fixed;inset:0;z-index:99999;background:var(--bg,#f4f2ef);display:flex;align-items:center;justify-content:center;padding:20px";
+    document.body.append(el);
+  }
+  el.innerHTML = `<div class="card pad stack" style="max-width:440px;text-align:center">
+    <div style="font-size:48px">🔒</div><h2 style="margin:0">Dastur bloklangan</h2>
+    <p class="muted" style="margin:0" id="lk-msg"></p>
+    <p class="faint" style="margin:0;font-size:.85rem">Ma'lumotlaringiz saqlanadi. Ruxsat berilishi bilan dastur o'zi ochiladi (internet kerak).</p>
+    <button class="btn primary block" id="lk-btn">Qayta tekshirish</button><div class="faint" id="lk-st" style="font-size:.85rem"></div></div>`;
+  el.querySelector("#lk-msg").textContent = message || "Dasturdan foydalanish to'xtatilgan. Administrator bilan bog'laning.";
+  const check = async (manual) => {
+    try {
+      const r = await (await fetch(manual ? "/api/license/check" : "/api/license/status", { method: manual ? "POST" : "GET" })).json();
+      if (!r.locked) { clearInterval(lockTimer); location.reload(); return; }
+      if (manual) el.querySelector("#lk-st").textContent = r.online ? "Server: hali ruxsat berilmagan" : "Serverga ulanib bo'lmadi: " + (r.error || "internet yo'q");
+    } catch { if (manual) el.querySelector("#lk-st").textContent = "Tekshirib bo'lmadi"; }
+  };
+  el.querySelector("#lk-btn").onclick = () => check(true);
+  clearInterval(lockTimer);
+  lockTimer = setInterval(() => check(false), 15000);
+}
+
+// Ochiq turgan exe ham bloklansin (hech narsa bosilmasa ham): har 30 soniyada holatni so'raymiz
+setInterval(async () => {
+  if (document.getElementById("lockscreen")) return;
+  try {
+    const r = await (await fetch("/api/license/status")).json();
+    if (r.locked) showLocked(r.message);
+  } catch {}
+}, 30000);
 
 function setOnline(on) {
   document.querySelectorAll(".conn").forEach((el) => {

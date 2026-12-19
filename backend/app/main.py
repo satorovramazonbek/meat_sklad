@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import APP_MODE, FRONTEND_DIR
 from .db import Base, engine
-from .routers import auth, backup, catalog, customers, events, expenses, productions, reports, sales, stock, sync, system
+from .routers import auth, backup, catalog, customers, events, expenses, license, productions, reports, sales, stock, sync, system
 from .version import VERSION
 from .services import replica  # noqa: F401  — sinxron uchun rev belgilash (before_flush)
 
@@ -33,8 +33,21 @@ async def lifespan(_app):
 app = FastAPI(title="Go'sht Sklad", version=VERSION, lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
-for r in (auth, catalog, stock, productions, sales, customers, expenses, events, reports, system, sync, backup):
+for r in (auth, catalog, stock, productions, sales, customers, expenses, events, license, reports, system, sync, backup):
     app.include_router(r.router)
+
+# Kompyuterda (exe): foydalanish huquqi o'chirilgan bo'lsa — API yopiq (ma'lumot o'chmaydi, sinxron ichkarida ishlayveradi)
+_LIC_OPEN = ("/api/health", "/api/license/")
+
+
+@app.middleware("http")
+async def _license_gate(request: Request, call_next):
+    if APP_MODE == "local" and request.url.path.startswith("/api/") and not request.url.path.startswith(_LIC_OPEN):
+        from .services import license as lic
+        if lic.locked():
+            st = lic.status()
+            return JSONResponse({"detail": st["message"], "locked": True}, status_code=423)
+    return await call_next(request)
 
 @app.get("/api/health")
 def health():

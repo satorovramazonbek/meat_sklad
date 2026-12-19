@@ -190,6 +190,9 @@ def sync_now() -> dict:
                     db.close()
             c["last_pull_rev"] = int(got.get("rev") or c["last_pull_rev"])
             _adopt_url(c, got.get("server_url"))
+            if "license" in got:
+                from . import license as lic
+                lic.apply_remote(got["license"])
             if got.get("tg_token") and got["tg_token"] != c.get("tg_token"):
                 c["tg_token"] = got["tg_token"]   # Telegram xabarlarini kompyuter o'zi yuboradi (notify.py)
             c["last_ok"], c["last_error"] = c["last_attempt"], ""
@@ -303,10 +306,21 @@ def _kick_due(c: dict) -> bool:
 
 
 def _loop():
-    time.sleep(15)
+    time.sleep(2)
+    try:   # dastur ochilishi bilan foydalanish huquqini tekshiramiz
+        from . import license as lic
+        lic.check_now()
+    except Exception:
+        pass
+    time.sleep(13)
     while True:
         try:
             enroll_from_preset()
+        except Exception:
+            pass
+        try:
+            from . import license as lic
+            lic.maybe_check()          # foydalanish huquqi — internet bo'lsa har daqiqada
         except Exception:
             pass
         try:
@@ -316,7 +330,8 @@ def _loop():
                 sync_now()
         except Exception:
             pass
-        _wake.wait(30 if not _kicked["at"] else KICK_BATCH + 1)
+        from . import license as _lic
+        _wake.wait(min(30, _lic.CHECK_EVERY) if not _kicked["at"] else KICK_BATCH + 1)
         _wake.clear()
 
 

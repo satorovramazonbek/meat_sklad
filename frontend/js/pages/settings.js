@@ -11,13 +11,15 @@ const TABS = [
   { id: "backup", name: "Zaxira", icon: "history", admin: true, local: true },
   { id: "telegram", name: "Telegram bot", icon: "phone", admin: true, write: true },
   { id: "password", name: "Parol", icon: "gear", write: true },
+  { id: "license", name: "Exe huquqi", icon: "ban", owner: true },
 ];
 let tab = "look", root;
 
 export default {
   async render(el) {
     root = el;
-    const tabs = TABS.filter((t) => (!t.admin || isAdmin()) && !(t.write && state.readOnly) && !(t.local && state.mode !== "local"));
+    const tabs = TABS.filter((t) => (!t.admin || isAdmin()) && !(t.write && state.readOnly) && !(t.local && state.mode !== "local")
+      && (!t.owner || state.user?.license_owner));
     el.innerHTML = `<div class="tabs">${tabs.map((t) => `<button data-t="${t.id}">${icon(t.icon)} ${t.name}</button>`).join("")}</div><div id="tb"></div>`;
     $$(".tabs button", el).forEach((b) => (b.onclick = () => { tab = b.dataset.t; draw(); }));
     draw();
@@ -28,7 +30,7 @@ function draw() {
   $$(".tabs button", root).forEach((b) => b.classList.toggle("on", b.dataset.t === tab));
   const box = $("#tb", root);
   box.innerHTML = "";
-  ({ look, printers, shop, label, users, backup, telegram, password }[tab] || look)(box);
+  ({ look, printers, shop, label, users, backup, telegram, password, license }[tab] || look)(box);
 }
 
 function look(box) {
@@ -355,4 +357,40 @@ function password(box) {
     try { await api("/api/auth/password", { method: "PUT", body: formData(f) }); toast("Parol o'zgardi", "ok"); f.reset(); } catch (err) { fail(err); }
   };
   box.append(f);
+}
+
+// Exe'dan foydalanish huquqi — faqat egasi (Telegram ID) ko'radi
+async function license(box) {
+  box.innerHTML = `<div class="card pad">Yuklanmoqda…</div>`;
+  let L;
+  try { L = await api("/api/license"); } catch (e) { box.innerHTML = `<div class="card pad">${esc(e.message)}</div>`; return; }
+  const ago = (iso) => { if (!iso) return "—"; const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? "hozir" : m < 60 ? `${m} daqiqa oldin` : m < 1440 ? `${Math.round(m / 60)} soat oldin` : `${Math.round(m / 1440)} kun oldin`; };
+  box.innerHTML = "";
+  box.append(h(`<div class="stack">
+    <div class="card pad stack">
+      <h2 style="margin:0">Do'kon dasturidan (exe) foydalanish</h2>
+      <p class="muted" style="margin:0">O'chirilsa — exe internetga ulanishi bilan (≈${L.check_every} soniyada) bloklanadi: sotuv, tovar, hech narsa qilib bo'lmaydi.
+        Ma'lumotlar o'chmaydi. Yoqilsa — o'zi ochiladi. Internet yo'q paytda exe oxirgi bilgan holatida ishlaydi.</p>
+      <div class="row" style="gap:12px;align-items:center">
+        <div class="seg" id="lic"><button data-v="1" class="${L.enabled ? "on" : ""}">✅ Yoqilgan</button><button data-v="0" class="${L.enabled ? "" : "on"}">⛔ O'chirilgan</button></div>
+        <span style="font-weight:700;color:${L.enabled ? "var(--ok)" : "var(--bad)"}">${L.enabled ? "Exe ishlayapti" : "Exe bloklangan"}</span></div>
+      <div class="field"><label>Bloklanganda exe'da chiqadigan matn</label>
+        <input class="input" id="lmsg" maxlength="300" placeholder="${esc(L.default_message)}" value="${esc(L.message || "")}"></div>
+      <div class="faint">${L.changed_at ? `Oxirgi o'zgarish: ${dt(L.changed_at)} · ${esc(L.by)}` : "Hali o'zgartirilmagan"}</div>
+    </div>
+    <div class="card pad stack"><h3 style="margin:0">Do'kon kompyuterlari</h3>
+      ${L.devices.length ? `<table class="t"><thead><tr><th>Qurilma</th><th>Oxirgi aloqa</th><th>Versiya</th><th>IP</th></tr></thead><tbody>
+        ${L.devices.map((d) => `<tr><td>${esc(d.device_id)}</td><td>${ago(d.last_seen)}</td><td>${esc(d.version || "")}</td><td class="faint">${esc(d.ip || "")}</td></tr>`).join("")}</tbody></table>`
+        : `<div class="muted">Hali birorta exe serverga ulanmagan.</div>`}</div></div>`));
+  const save = async (enabled, textOnly = false) => {
+    if (!textOnly && !enabled && L.enabled && !(await confirmBox("Do'kon dasturi (exe) bloklansinmi? Internetga ulanishi bilan ishlamay qoladi.", { danger: true, ok: "Bloklash" }))) return;
+    try {
+      await api("/api/license", { method: "PUT", body: { enabled, message: $("#lmsg", box).value.trim() } });
+      if (textOnly) { L.message = $("#lmsg", box).value.trim(); toast("Matn saqlandi", "ok"); return; }
+      toast(enabled ? "Exe yoqilgan" : "Exe bloklangan", enabled ? "ok" : "warn");
+      license(box);
+    } catch (e) { fail(e); }
+  };
+  $$("#lic button", box).forEach((b) => (b.onclick = () => save(b.dataset.v === "1")));
+  $("#lmsg", box).onchange = () => save(L.enabled, true);
 }
